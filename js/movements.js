@@ -23,6 +23,9 @@
 //              differs from what its implement usually offers (engine.js)
 //   band       "light" to progress in the smaller 2.5–5% band even where the
 //              pattern and implement would earn the heavy one (engine.js)
+//   confirm    sessions in a row the range must be topped, at the same load and
+//              at or under the slot's RPE, before the load goes up — and then
+//              by one step only. The heavy anchors carry 2 (engine.js)
 // =============================================================================
 
 export const IMPLEMENTS = ["barbell", "dumbbell", "machine", "cable", "band", "bodyweight"];
@@ -42,7 +45,7 @@ const m = (slug, name, o = {}) => ({
 
 const LIST = [
   // ---- Squat / knee-dominant -----------------------------------------------
-  m("barbell-box-squat", "Barbell Box Squat", { implement: "barbell", pattern: "squat", band: "light" }),
+  m("barbell-box-squat", "Barbell Box Squat", { implement: "barbell", pattern: "squat", band: "light", confirm: 2 }),
   m("safety-bar-box-squat", "Safety-Bar Box Squat", { implement: "barbell", pattern: "squat" }),
   m("goblet-box-squat", "Goblet Box Squat", { implement: "dumbbell", pattern: "squat" }),
   m("leg-press", "Leg Press (limited ROM)", { pattern: "squat" }),
@@ -62,7 +65,7 @@ const LIST = [
   // ---- Hinge ---------------------------------------------------------------
   // From the floor, every rep. The b1 anchor since 2026-11-09, when Tim said
   // this is what he'd been doing all along under the RDL's name.
-  m("barbell-deadlift", "Barbell Deadlift", { implement: "barbell", pattern: "hinge", band: "light" }),
+  m("barbell-deadlift", "Barbell Deadlift", { implement: "barbell", pattern: "hinge", band: "light", confirm: 2 }),
   m("barbell-rdl", "Barbell Romanian Deadlift", { implement: "barbell", pattern: "hinge", band: "light" }),
   m("db-rdl", "DB Romanian Deadlift", { implement: "dumbbell", loadMode: "per-hand", pattern: "hinge" }),
   m("single-leg-db-rdl", "Single-Leg DB RDL", { implement: "dumbbell", loadMode: "per-hand", pattern: "hinge", unilateral: true }),
@@ -71,7 +74,7 @@ const LIST = [
   // front of it, so the lever arm on the low back is much shorter. The
   // friendliest way to keep hinging heavy when the back is the limiter.
   m("hex-bar-rdl", "Hex-Bar RDL", { implement: "barbell", pattern: "hinge", band: "light" }),
-  m("hex-bar-deadlift", "Hex-Bar Deadlift", { implement: "barbell", pattern: "hinge" }),
+  m("hex-bar-deadlift", "Hex-Bar Deadlift", { implement: "barbell", pattern: "hinge", confirm: 2 }),
   m("back-extension-45", "45° Back Extension", { implement: "bodyweight", loadMode: "none", pattern: "hinge" }),
   m("cable-pull-through", "Cable Pull-Through", { implement: "cable", pattern: "hinge" }),
 

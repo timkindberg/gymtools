@@ -469,8 +469,33 @@ export function nextPrescription({
         `You topped the range, but that last set was to failure — repeat ${cur.load} and let it feel like ` +
         `an 8 before adding.${stallNote}`);
     }
+    // The heavy anchors earn their load twice (2026-11-27, after the squat
+    // injury): top the range at or under the slot's RPE on consecutive
+    // sessions at the same weight, then take ONE step — never two, however
+    // easy it felt. An RPE above the target holds, rather than just failure.
+    const need = confirmSessions(movement);
+    let steps = verdict.steps;
+    if (need > 1) {
+      const tr = targetRir(targetRpe);
+      if (cur.rir != null && tr != null && cur.rir < tr) {
+        return out("repeat", cur.load, ceiling,
+          `You topped the range at ${cur.load}, but that last set was RPE ${10 - cur.rir} on a lift that ` +
+          `asks for ${10 - tr}. Repeat ${cur.load} and make ${say(ceiling)} feel like ${10 - tr} before the ` +
+          `bar gets heavier.${stallNote}`,
+          { confirm: { have: 0, need }, headline: "Hold — too hard to add yet" });
+      }
+      const have = confirmedRun(summaries, cur.load, tr, need);
+      if (have < need) {
+        return out("repeat", cur.load, ceiling,
+          `Top of the range at ${cur.load} — that's ${have} of ${need}. This lift earns its weight ` +
+          `${need === 2 ? "twice" : `${need} times`}: do ${say(ceiling)} on every set at ${cur.load} again ` +
+          `and the next one goes up.`,
+          { confirm: { have, need }, headline: `Hold — ${have} of ${need} to earn the jump` });
+      }
+      steps = 1;
+    }
     if (!step.coarse) {
-      const { load, delta, capped } = advance(movement, cur.load, step, verdict.steps);
+      const { load, delta, capped } = advance(movement, cur.load, step, steps);
       const ceilingLoad = loadCeiling(summaries, movement, floor ?? ceiling, step);
       if (ceilingLoad != null && load > ceilingLoad && ceilingLoad > cur.load) {
         return out("increase", ceilingLoad, floor ?? ceiling,
@@ -590,6 +615,31 @@ function loadCeiling(summaries, movement, reps, step) {
   return round(Math.floor((capacity + step.inc) / step.inc) * step.inc);
 }
 
+// ---- Earning the load twice -------------------------------------------------
+// The heavy anchors (squat, deadlift) carry `confirm: 2` in the registry: the
+// range has to be topped on consecutive sessions before the load moves.
+export function confirmSessions(movement) {
+  const n = movement && Number(movement.confirm);
+  return Number.isFinite(n) && n > 1 ? Math.floor(n) : 1;
+}
+
+// One session that counts toward the run: every working set topped, nothing
+// failed, at or under the slot's RPE, not a deload, and at the load in question.
+function confirms(s, load, tr) {
+  return !!s && !s.deload && s.hitTarget && !s.failed.length && s.load === load &&
+    !(s.rir != null && tr != null && s.rir < tr);
+}
+
+// How many sessions in a row, newest first, have earned `load` — up to `need`.
+function confirmedRun(summaries, load, tr, need) {
+  let n = 0;
+  for (const s of summaries) {
+    if (n >= need || !confirms(s, load, tr)) break;
+    n++;
+  }
+  return n;
+}
+
 // ---- The terms of the deal --------------------------------------------------
 // Double progression only makes sense if both ends are on screen. A card that
 // says "150 × 8" when the range is 8–12 reads as "stop at 8", and the athlete
@@ -617,6 +667,17 @@ export function progressionTerms(sugg, { movement = null, prescription = null, u
     return `Clear ${say(amount)} on every set. ${say(jump.at)} is what earns the ${jump.inc} ${units} jump.`;
   }
   if (!jump || ceiling == null) return `Clear ${say(amount)} on every set today.`;
+  const need = confirmSessions(movement);
+  if (need > 1) {
+    const have = (sugg.confirm && sugg.confirm.have) || 0;
+    const left = need - have;
+    const earns = left <= 1
+      ? `do it today and you're at ${jump.load} ${units} next time`
+      : `${left} sessions running takes you to ${jump.load} ${units}`;
+    if (amount >= ceiling) return `Every set to ${say(ceiling)} — ${earns}.`;
+    return `Clear ${say(amount)} today. Every set at ${say(ceiling)}, ${need} sessions running, takes you to ` +
+      `${jump.load} ${units}.`;
+  }
   if (amount >= ceiling) return `Every set to ${say(ceiling)} — that's what takes you to ${jump.load} ${units}.`;
   return `Clear ${say(amount)} today. Every set at ${say(ceiling)} takes you to ${jump.load} ${units}.`;
 }

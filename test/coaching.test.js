@@ -97,7 +97,7 @@ test("nothing to ramp: isolation work, light loads, timed work, assist stacks", 
 test("an override steers the next session and carries the engine's answer with it", () => {
   fresh();
   const engine = store.suggestion("barbell-box-squat", repRange(5, 8));
-  assert.equal(engine.action, "increase");
+  assert.equal(engine.action, "repeat"); // topped once; the squat earns it twice
   store.setOverride("barbell-box-squat", { weight: 155, amount: 8, note: "knee felt off" });
   const after = store.suggestion("barbell-box-squat", repRange(5, 8));
   assert.equal(after.action, "override");
@@ -113,7 +113,7 @@ test("an override retires itself once the movement has been trained again", () =
   store.setOverride("barbell-box-squat", { weight: 155, date: "2026-08-20T00:00:00.000Z" });
   // The fixture's most recent box squat is 2026-08-24, i.e. after the override.
   assert.equal(store.overrideFor("barbell-box-squat"), null);
-  assert.equal(store.suggestion("barbell-box-squat", repRange(5, 8)).action, "increase");
+  assert.equal(store.suggestion("barbell-box-squat", repRange(5, 8)).action, "repeat");
 });
 
 test("adjustment lines parse names, slugs, notes and clears — and report what they can't read", () => {
@@ -171,7 +171,7 @@ test("every override is logged against what the engine had proposed", () => {
   const [entry] = store.getOverrideLog();
   assert.equal(entry.movementId, "barbell-box-squat");
   assert.equal(entry.weight, 200);
-  assert.equal(entry.engineWeight, 170);  // the engine's own answer, frozen
+  assert.equal(entry.engineWeight, 165);  // the engine's own answer, frozen
 });
 
 // ---- Coach report v2 (#11) --------------------------------------------------
@@ -182,12 +182,12 @@ test("the report carries next-session proposals for the movements the app will p
   assert.ok(names.includes("Barbell Box Squat"));
   const squat = store.nextSessionProposals().find((n) => n.name === "Barbell Box Squat");
   assert.equal(squat.slot, "a1");
-  assert.equal(squat.weight, 170);
+  assert.equal(squat.weight, 165);
   assert.ok(squat.note && squat.basis);
 
   const report = store.coachReport();
   assert.match(report, /## Next session — what the app will prescribe/);
-  assert.match(report, /\*\*Barbell Box Squat\*\* \(slot a1\) → \*\*170lb/);
+  assert.match(report, /\*\*Barbell Box Squat\*\* \(slot a1\) → \*\*165lb/);
 });
 
 test("the report shows every working set with its role, not just the best one", () => {
@@ -219,7 +219,7 @@ test("the report states which overrides are live and which way they've been goin
   store.setOverride("barbell-box-squat", { weight: 200, note: "push it" });
   const report = store.coachReport();
   assert.match(report, /\*\*Barbell Box Squat\*\* → 200lb/);
-  assert.match(report, /the app had 170lb/);
+  assert.match(report, /the app had 165lb/);
   assert.match(report, /push it/);
 });
 
@@ -236,7 +236,7 @@ test("a flagged typo still never reaches a proposal", () => {
 test("a suggestion carries a short headline and the range it was read against", () => {
   fresh();
   const sugg = store.suggestion("barbell-box-squat", repRange(5, 8));
-  assert.equal(sugg.headline, "Load goes up");
+  assert.equal(sugg.headline, "Hold — 1 of 2 to earn the jump");
   assert.deepEqual(sugg.range, { floor: 5, ceiling: 8 });
   assert.ok(sugg.note.length > sugg.headline.length); // the sentence still exists
 });

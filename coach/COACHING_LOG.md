@@ -5,6 +5,37 @@ thread. Newest entries at the top. When you change `js/program.js`, add an entry
 
 ---
 
+## 2026-11-27 — Squat and deadlift earn their load twice
+
+Tim hurt himself squatting on the last Day A and asked whether, at these
+weights, a load should have to be topped for more than one week before it goes
+up. He didn't want to get into the injury ("don't worry about the pain, just
+make the changes"), so what it was and where is not on record. Ask at the next
+review if the report shows a pain flag or a symptom trend.
+
+- **New registry field `confirm`** (`js/movements.js`). `barbell-box-squat`,
+  `barbell-deadlift` and `hex-bar-deadlift` carry `confirm: 2`. Everything
+  else, bench included, progresses as before.
+- **On those lifts the engine now asks for three things:**
+  1. **Two sessions running** at the top of the range on every working set,
+     at the same load, with no failed set and not on a deload week, before
+     the load goes up. The first one holds with "Hold — 1 of 2 to earn the jump".
+  2. **One step only** when it goes up, so a 4+-left session no longer doubles
+     the jump.
+  3. **A last set harder than the slot's RPE holds.** On an RPE 8 slot an RPE 9
+     holds, where before only failure did, and it resets the count.
+- The card's terms line says so ("Every set to 8 — do it today and you're at
+  235 lb next time"). The training-max cap still applies on top.
+- Pace check: 5–10 lb every two weeks is 2.5–5 lb/week. The 315 box squat by
+  Aug 2027 needs about 2.5 lb/week, so the goal still fits.
+
+Tests: the backup fixture's a1/b1 now read "repeat 165" (topped once). Generic
+engine tests that used the squat as their "goes up after one session" example
+moved to the barbell RDL, which has the same arithmetic and no confirm rule. New
+tests cover the rule itself.
+
+v53 → v54.
+
 ## 2026-11-16 — Coach adjustments can carry a note on its own
 
 Tim strained something on the right side of his upper back / neck towelling his
