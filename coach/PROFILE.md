@@ -142,6 +142,9 @@ answer, sized for one exposure per lift per week, age 44, and a calorie deficit.
   was dialed in first and barely moved in the first 12 weeks.
 - **315 box squat** by Aug 2027, pain-free. Hold this one loosest (knee depth
   cap, the 10-12 low-back flag, new low-bar position).
+  Since 2026-11-27 (an injury squatting on Day A) the squat and both deadlifts
+  have to top their range on two sessions running before the load goes up, one
+  step at a time (`confirm: 2`, see COACHING_LOG).
 - **5 wide-grip pull-ups** by Jun 2027; **10 neutral-grip** by Nov 2027. He
   already does 2–4 unassisted depending on grip (neutral easiest, wide hardest,
   wide is the one he's working on). Fat loss helps here: ~1 rep per 10 lb.

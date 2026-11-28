@@ -17,6 +17,7 @@ installBrowserGlobals();
 import {
   nextPrescription, loadStep, loadIncrement, progressionBand, stallState,
   summarize, beatsPrevious, capacityAt, trainingMax, symptomGate, MAX_JUMP,
+  progressionTerms, confirmSessions,
 } from "../js/engine.js";
 import { getMovement } from "../js/movements.js";
 import { repRange, timeRange, distanceRange } from "../js/measures.js";
@@ -48,9 +49,9 @@ const ask = (movementId, prescription, history, opts = {}) =>
 // slot → [action, load, target amount]. Every row is a judgement call about a
 // real set of numbers; the comment says what makes it that call.
 const EXPECTED = {
-  // Ramped 105/145/145 to 165×8, topping a 5–8 range. The box squat is on the
-  // light band since 2026-11-02 ("big jumps"), so +5, not +10.
-  a1: ["barbell-box-squat", "increase", 170, 5],
+  // Ramped 105/145/145 to 165×8, topping a 5–8 range — but only once. The box
+  // squat earns its load twice since 2026-11-27 (confirm: 2), so it holds.
+  a1: ["barbell-box-squat", "repeat", 165, 8],
   // 135×8, 7, 6 — the range came apart set to set. Reps before load.
   a2: ["barbell-bench-press", "repeat", 135, 8],
   // 125×12 twice, top of 8–12. Upper-body bar: 2.5–5%, so +5 and not the old +10.
@@ -75,9 +76,9 @@ const EXPECTED = {
   c6: ["db-skullcrusher", "repeat", 30, 15],
   // 45s and 45s at the top of 30–45. The old engine had nothing to say (#9).
   c7: ["side-plank", "increase", null, 55],
-  // 165×8, light band since 2026-11-02 (the re-entry ladder never wants more
-  // than 10 a session, and at 210+ the heavy band would have asked for 15).
-  b1: ["barbell-deadlift", "increase", 170, 6],
+  // 165×8 tops the range once. The deadlift earns its load twice since
+  // 2026-11-27, so it holds and asks for the top of the range again.
+  b1: ["barbell-deadlift", "repeat", 165, 8],
   b2: ["lat-pulldown", "repeat", 160, 10],
   b3: ["barbell-incline-press", "repeat", 135, 10],
   b4: ["single-leg-leg-press", "repeat", 130, 12],
@@ -212,9 +213,9 @@ test("pain flagged last session holds the load; twice suggests a swap", () => {
 
 test("a flare on the joint a lift leans on holds the load for the day", () => {
   const history = [
-    session("barbell-box-squat", "2026-09-02T17:00:00Z", [[165, 8]], { prescription: repRange(5, 8) }),
+    session("barbell-rdl", "2026-09-02T17:00:00Z", [[165, 8]], { prescription: repRange(5, 8) }),
   ];
-  const flare = ask("barbell-box-squat", repRange(5, 8), history, {
+  const flare = ask("barbell-rdl", repRange(5, 8), history, {
     flags: findExercise("a1").flags, symptoms: { knee: 6, tightness: 1, shoulder: 0, energy: 7, sleep: 7 },
   });
   assert.equal(flare.action, "repeat");
@@ -222,7 +223,7 @@ test("a flare on the joint a lift leans on holds the load for the day", () => {
   assert.match(flare.note, /knee/);
 
   // The same numbers on a good day top the range and add load.
-  const fine = ask("barbell-box-squat", repRange(5, 8), history, {
+  const fine = ask("barbell-rdl", repRange(5, 8), history, {
     flags: findExercise("a1").flags, symptoms: { knee: 1, tightness: 1, shoulder: 0, energy: 7, sleep: 7 },
   });
   assert.equal(fine.action, "increase");
@@ -237,9 +238,9 @@ test("a flare on the joint a lift leans on holds the load for the day", () => {
 // ---- #8 stall detection and deload ------------------------------------------
 
 const stuck = (rir = 1) => [
-  session("barbell-box-squat", "2026-09-07T17:00:00Z", [[165, 6, 10 - rir]], { prescription: repRange(5, 8) }),
-  session("barbell-box-squat", "2026-09-04T17:00:00Z", [[165, 6, 10 - rir]], { prescription: repRange(5, 8) }),
-  session("barbell-box-squat", "2026-09-01T17:00:00Z", [[165, 6, 10 - rir]], { prescription: repRange(5, 8) }),
+  session("barbell-rdl", "2026-09-07T17:00:00Z", [[165, 6, 10 - rir]], { prescription: repRange(5, 8) }),
+  session("barbell-rdl", "2026-09-04T17:00:00Z", [[165, 6, 10 - rir]], { prescription: repRange(5, 8) }),
+  session("barbell-rdl", "2026-09-01T17:00:00Z", [[165, 6, 10 - rir]], { prescription: repRange(5, 8) }),
 ];
 
 test("a stall is reps and load, not e1RM", () => {
@@ -287,12 +288,12 @@ test("there is an exit from repeat — the old engine had none", () => {
 
 test("a deload already taken is not a stall, and the rebuild starts from it", () => {
   const history = [
-    session("barbell-box-squat", "2026-09-10T17:00:00Z", [[150, 8]], { prescription: repRange(5, 8), deload: true }),
-    ...stuck(),
+    session("barbell-rdl", "2026-09-10T17:00:00Z", [[150, 8]], { prescription: repRange(5, 8), deload: true }),
+    ...stuck(1, "barbell-rdl"),
   ];
-  const mv = getMovement("barbell-box-squat");
+  const mv = getMovement("barbell-rdl");
   assert.equal(stallState(history.map((h) => summarize(h, mv, repRange(5, 8))), mv).consecutive, 0);
-  const sugg = ask("barbell-box-squat", repRange(5, 8), history);
+  const sugg = ask("barbell-rdl", repRange(5, 8), history);
   assert.equal(sugg.action, "increase");
   assert.equal(sugg.weight, 155);
 });
@@ -491,11 +492,11 @@ test("no history means no suggestion, not a guess", () => {
 
 test("missing RPE degrades to the reps-only reading, never to something worse", () => {
   const p = repRange(5, 8);
-  const quiet = ask("barbell-box-squat", p, [
-    session("barbell-box-squat", "2026-09-02T17:00:00Z", [[165, 8]], { prescription: p }),
+  const quiet = ask("barbell-rdl", p, [
+    session("barbell-rdl", "2026-09-02T17:00:00Z", [[165, 8]], { prescription: p }),
   ]);
-  const told = ask("barbell-box-squat", p, [
-    session("barbell-box-squat", "2026-09-02T17:00:00Z", [[165, 8, 8]], { prescription: p }),
+  const told = ask("barbell-rdl", p, [
+    session("barbell-rdl", "2026-09-02T17:00:00Z", [[165, 8, 8]], { prescription: p }),
   ]);
   assert.equal(quiet.action, "increase");
   assert.equal(quiet.weight, told.weight, "an RPE of 8 is what the engine already assumed");
@@ -523,4 +524,82 @@ test("on a slot prescribed to failure, failure tops the range instead of holding
   assert.equal(told.amount, 10);                // the dumbbell step, reps reset
   // …and on a slot that asked for an 8, failure still holds the load.
   assert.equal(ask("hammer-curl", rx, hist, { targetRpe: "8" }).action, "repeat");
+});
+
+// ---- The anchors earn their load twice (2026-11-27) --------------------------
+// Tim hurt himself squatting on a Day A. The squat and the deadlifts now have to
+// top the range on two sessions running, at or under the slot's RPE, and then
+// move one step only — never the 4+-left double jump.
+
+const sq = (date, sets, extra = {}) =>
+  session("barbell-box-squat", date, sets, { prescription: repRange(5, 8), ...extra });
+const topped = (rpe) => [[225, 8, rpe], [225, 8, rpe], [225, 8, rpe], [225, 8, rpe]];
+const askSquat = (history) => ask("barbell-box-squat", repRange(5, 8), history, { targetRpe: "8" });
+
+test("the squat, deadlift and hex-bar deadlift are the lifts that earn it twice", () => {
+  for (const id of ["barbell-box-squat", "barbell-deadlift", "hex-bar-deadlift"]) {
+    assert.equal(confirmSessions(getMovement(id)), 2, id);
+  }
+  for (const id of ["barbell-bench-press", "barbell-rdl", "leg-press", "barbell-hip-thrust"]) {
+    assert.equal(confirmSessions(getMovement(id)), 1, id);
+  }
+});
+
+test("one session at the top of the range holds the squat; two in a row add one step", () => {
+  const once = askSquat([sq("2026-11-24T17:00:00Z", topped(8))]);
+  assert.equal(once.action, "repeat");
+  assert.equal(once.weight, 225);
+  assert.equal(once.amount, 8);
+  assert.deepEqual(once.confirm, { have: 1, need: 2 });
+  assert.match(once.headline, /1 of 2/);
+
+  const twice = askSquat([sq("2026-11-24T17:00:00Z", topped(8)), sq("2026-11-17T17:00:00Z", topped(8))]);
+  assert.equal(twice.action, "increase");
+  assert.equal(twice.weight, 235);          // one light-band step at 225
+  assert.equal(twice.amount, 5);
+});
+
+test("4+ left both times is still one step on the squat, not two", () => {
+  const easy = askSquat([sq("2026-11-24T17:00:00Z", topped(6)), sq("2026-11-17T17:00:00Z", topped(6))]);
+  assert.equal(easy.action, "increase");
+  assert.equal(easy.weight, 235);
+  // The RDL, without the rule, still takes the double jump from the same numbers.
+  const rdl = ask("barbell-rdl", repRange(5, 8), [
+    session("barbell-rdl", "2026-11-24T17:00:00Z", topped(6), { prescription: repRange(5, 8) }),
+  ], { targetRpe: "8" });
+  assert.equal(rdl.weight, 245);
+});
+
+test("an RPE 9 on the squat holds, even with a clean session before it", () => {
+  const hard = askSquat([sq("2026-11-24T17:00:00Z", topped(9)), sq("2026-11-17T17:00:00Z", topped(8))]);
+  assert.equal(hard.action, "repeat");
+  assert.equal(hard.weight, 225);
+  assert.deepEqual(hard.confirm, { have: 0, need: 2 });
+  assert.match(hard.note, /RPE 9/);
+  // …and an RPE 9 session doesn't count as the first of two next time either.
+  const after = askSquat([sq("2026-12-01T17:00:00Z", topped(8)), sq("2026-11-24T17:00:00Z", topped(9))]);
+  assert.equal(after.action, "repeat");
+  assert.deepEqual(after.confirm, { have: 1, need: 2 });
+});
+
+test("the two sessions must be at the same load, and a deload week doesn't count", () => {
+  const lighter = [[215, 8, 8], [215, 8, 8], [215, 8, 8], [215, 8, 8]];
+  const moved = askSquat([sq("2026-11-24T17:00:00Z", topped(8)), sq("2026-11-17T17:00:00Z", lighter)]);
+  assert.equal(moved.action, "repeat");
+  const short = askSquat([sq("2026-11-24T17:00:00Z", topped(8)), sq("2026-11-17T17:00:00Z", [[225, 8], [225, 8], [225, 7], [225, 6]])]);
+  assert.equal(short.action, "repeat");
+  // A deload at the same number (a scheduled week taken at 225) isn't earning it.
+  const deload = askSquat([sq("2026-11-24T17:00:00Z", topped(8)), sq("2026-11-17T17:00:00Z", topped(8), { deload: true })]);
+  assert.equal(deload.action, "repeat");
+});
+
+test("the squat's card says the jump takes two sessions, then that today is the second", () => {
+  const mv = getMovement("barbell-box-squat"), prescription = repRange(5, 8);
+  const opts = { movement: mv, prescription, units: "lb" };
+  const fresh = { action: "repeat", weight: 225, amount: 8, range: { floor: 5, ceiling: 8 } };
+  assert.equal(progressionTerms(fresh, opts), "Every set to 8 — 2 sessions running takes you to 235 lb.");
+  const second = { ...fresh, confirm: { have: 1, need: 2 } };
+  assert.equal(progressionTerms(second, opts), "Every set to 8 — do it today and you're at 235 lb next time.");
+  const newLoad = { action: "increase", weight: 235, amount: 5, range: { floor: 5, ceiling: 8 } };
+  assert.equal(progressionTerms(newLoad, opts), "Clear 5 today. Every set at 8, 2 sessions running, takes you to 245 lb.");
 });

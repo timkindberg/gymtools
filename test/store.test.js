@@ -140,10 +140,12 @@ test("ramp-up sets are classified on import and kept out of the working load", (
 
 test("a ramp does not block a load increase", () => {
   fresh();
-  // a1: 105/145/145 ramping to 165×8, top of a 5–8 range → add load.
+  // a1: 105/145/145 ramping to 165×8, top of a 5–8 range. The squat earns its
+  // load twice (2026-11-27), so this is 1 of 2 — the ramps didn't spoil the read.
   const sugg = suggestFor("a1");
-  assert.equal(sugg.action, "increase");
-  assert.equal(sugg.weight, 170);
+  assert.equal(sugg.action, "repeat");
+  assert.equal(sugg.weight, 165);
+  assert.deepEqual(sugg.confirm, { have: 1, need: 2 });
   assert.match(sugg.basis, /ignored 3 ramp-up sets/);
 });
 
@@ -411,12 +413,19 @@ test("'wouldn't have been able to do a 7th' stops meaning 'add reps'", () => {
   assert.doesNotMatch(after.note, /get every working set to 10 reps/);
 });
 
-test("topping the range at RPE 8 still adds load; at RPE 10 it holds", () => {
-  // a1 Barbell Box Squat 165×8, top of a 5–8 range.
+test("topping the squat's range at RPE 8 counts toward the jump; at RPE 9 or 10 it doesn't", () => {
+  // a1 Barbell Box Squat 165×8, top of a 5–8 range, prescribed at RPE 8.
   withEffort(2, "a1", 2);
   const easy = suggestFor("a1");
-  assert.equal(easy.action, "increase");
-  assert.equal(easy.weight, 170);
+  assert.equal(easy.action, "repeat");
+  assert.equal(easy.weight, 165);
+  assert.deepEqual(easy.confirm, { have: 1, need: 2 });
+
+  withEffort(2, "a1", 1);
+  const hard = suggestFor("a1");
+  assert.equal(hard.action, "repeat");
+  assert.deepEqual(hard.confirm, { have: 0, need: 2 });
+  assert.match(hard.note, /RPE 9/);
 
   withEffort(2, "a1", 0);
   const maxed = suggestFor("a1");
@@ -425,13 +434,13 @@ test("topping the range at RPE 8 still adds load; at RPE 10 it holds", () => {
   assert.match(maxed.note, /to failure/);
 });
 
-test("topping the range with 4+ left is worth two increments — up to the cap", () => {
-  // Two steps on a 165 lb squat. On the light band (2026-11-02) a step is 5,
-  // so two is 175 — inside the 10% cap (#7).
+test("4+ left doesn't shortcut the squat's second session", () => {
+  // Elsewhere 4+ left is worth two increments (engine.test.js). The squat still
+  // has to earn 165 twice, and then takes one step (2026-11-27).
   withEffort(2, "a1", 4);
   const sugg = suggestFor("a1");
-  assert.equal(sugg.weight, 175);
-  assert.ok((sugg.weight - 165) / 165 <= 0.10);
+  assert.equal(sugg.action, "repeat");
+  assert.equal(sugg.weight, 165);
 });
 
 test("an omitted RPE never produces a worse suggestion than before", () => {
