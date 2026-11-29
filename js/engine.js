@@ -797,3 +797,187 @@ function percentageRamp(load, bar, inc) {
   }
   return out;
 }
+
+// ---- Rebuild ramp -----------------------------------------------------------
+// The alternative to grinding a max up week after week: drop the lift, then
+// climb back on a fixed, published schedule — one step per calendar week, to a
+// ceiling it never passes. Rehab's graded return (~5–10% a week, advance only
+// while pain stays quiet) and 5/3/1's training-max reset are the same idea.
+//
+// Three rules carry it:
+//   - Weeks, not sessions. Two sessions in one week don't climb twice, and a
+//     week off doesn't jump the bar two steps when he comes back.
+//   - A step is only earned by a clean session at that step's weight. A pain
+//     flag, or a flare day he held through, leaves the step where it was.
+//   - Easy on purpose: mid-range reps, RPE ≤ 7. The point is to let tendons and
+//     joints catch up with the muscle, not to test anything.
+export const RAMP_RPE = 7;
+export const RAMP_MAX_WEEKS = 12;
+export const RESET_DEFAULTS = { pct: 0.8, weeks: 4 };
+const RAMP_GRACE_MS = 4 * 3600000;
+
+// Monday 00:00 local, as a number — the calendar week a date falls in.
+export function weekKey(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+}
+
+// Can this movement carry a ramp at all? Only where there's a load to step.
+export function canRamp(movement) {
+  return !!loadIncrement(movement);
+}
+
+// The week-by-week weights: week 1 at `from`, the last week at `to`, the ones
+// between spread evenly and snapped to a weight the rack actually has. Works
+// in either direction, so an assist stack ramps by taking assistance off.
+export function rampSchedule(movement, from, to, weeks) {
+  const inc = loadIncrement(movement) || 5;
+  const n = Math.max(1, Math.min(RAMP_MAX_WEEKS, Math.round(weeks) || 1));
+  if (n === 1) return [round(to)];
+  const lo = Math.min(from, to), hi = Math.max(from, to);
+  const out = [];
+  for (let k = 0; k < n; k++) {
+    const raw = from + ((to - from) * k) / (n - 1);
+    const snapped = k === 0 ? from : k === n - 1 ? to : Math.round(raw / inc) * inc;
+    out.push(round(Math.min(hi, Math.max(lo, snapped))));
+  }
+  return out;
+}
+
+// The starting weight for a percentage reset: `pct` of the working weight,
+// rounded DOWN to a real increment (a first week that's a touch too light
+// costs nothing). Assist stacks don't take a percentage — the pin is a
+// discount, not a load — so they have to be given numbers.
+export function resetFrom(movement, workLoad, pct = RESET_DEFAULTS.pct) {
+  if (!canRamp(movement) || invertLoad(movement) || !(workLoad > 0)) return null;
+  const inc = loadIncrement(movement);
+  const raw = Math.floor((workLoad * pct) / inc) * inc;
+  return round(Math.max(inc, raw));
+}
+
+// Where the ramp stands, from history alone. `history` is this movement's
+// sessions, newest first ({ date, sets, pain }); only those after the ramp was
+// set count. Returns the step he's on (0-based), whether it was earned this
+// week already, and the last ramp session's load.
+export function rampState(ramp, movement, history = [], today = Date.now()) {
+  const schedule = rampSchedule(movement, ramp.from, ramp.to, ramp.weeks);
+  const inverted = invertLoad(movement);
+  const reaches = (load, w) => load != null && (inverted ? load <= w : load >= w);
+  // A session is dated when it STARTS, so the one he hit reset in began a
+  // little before the ramp existed. Anything that started within a workout's
+  // length of the ramp being set is part of it.
+  const after = ramp.date ? new Date(ramp.date).getTime() - RAMP_GRACE_MS : -Infinity;
+  const since = history
+    .filter((h) => new Date(h.date).getTime() > after)
+    .slice()
+    .sort((a, b) => (a.date < b.date ? -1 : 1));
+  let step = 0, earnedWeek = null, lastLoad = null, lastPain = false;
+  let week = null, earnedThisLoop = false;
+  for (const h of since) {
+    const load = topWorkingLoad(workingSets(h.sets || []), movement);
+    const wk = weekKey(h.date);
+    if (wk !== week) { week = wk; earnedThisLoop = false; }
+    if (load != null) { lastLoad = load; lastPain = !!h.pain; }
+    if (earnedThisLoop || step >= schedule.length) continue;
+    if (!h.pain && reaches(load, schedule[step])) {
+      step++;
+      earnedWeek = wk;
+      earnedThisLoop = true;
+    }
+  }
+  const thisWeek = weekKey(today);
+  return {
+    schedule,
+    step,
+    done: step >= schedule.length,
+    earnedThisWeek: earnedWeek === thisWeek,
+    lastLoad,
+    lastPain,
+    sessions: since.length,
+  };
+}
+
+/**
+ * What a ramp asks for today. Pure, like nextPrescription — the store hands in
+ * history and the clock. Returns null once the ramp is finished, which is the
+ * engine's cue to take the lift back.
+ */
+export function rampPrescription({
+  ramp,
+  movement = null,
+  prescription = null,
+  history = [],
+  symptoms = null,
+  flags = [],
+  units = "lb",
+  today = Date.now(),
+} = {}) {
+  if (!ramp || !canRamp(movement)) return null;
+  const st = rampState(ramp, movement, history, today);
+  if (st.done) return null;
+  const measure = (prescription && prescription.measure) || (movement && movement.measure) || "reps";
+  const info = measureInfo(measure);
+  const ceiling = prescription && prescription.max > 0 ? Number(prescription.max) : null;
+  const floor = prescription && prescription.min > 0 ? Number(prescription.min) : ceiling;
+  const mid = floor != null && ceiling != null ? Math.round((floor + ceiling) / 2) : ceiling;
+  const say = (amount) => (amount == null ? "your reps" : amountText(amount, measure, info));
+  const n = st.schedule.length;
+
+  // Already earned this week's step → the rest of the week repeats it.
+  const idx = st.earnedThisWeek ? st.step - 1 : st.step;
+  let weight = st.schedule[idx];
+  let hold = null;
+  const inverted = invertLoad(movement);
+  const above = (a, b) => (inverted ? a < b : a > b);
+  if (!st.earnedThisWeek && st.lastLoad != null) {
+    // Pain last time holds the step whatever it is; a flare day only matters
+    // when today would have been a step up.
+    if (st.lastPain) hold = "pain";
+    else if (above(weight, st.lastLoad)) {
+      const gate = symptomGate(flags, symptoms);
+      if (gate) hold = { gate };
+    }
+    if (hold && above(weight, st.lastLoad)) weight = st.lastLoad;
+  }
+
+  const weekNo = idx + 1;
+  const next = idx + 1 < n ? st.schedule[idx + 1] : null;
+  const target = st.schedule[n - 1];
+  const tail = next == null
+    ? `This is the last rebuild week — earn it clean and the app takes ${target} from here with normal progression.`
+    : `Next week ${next}; ${target} by week ${n}, then normal progression takes over.`;
+  const why = ramp.note ? ` Why: ${ramp.note}.` : "";
+  let note;
+  if (hold === "pain") {
+    note = `You flagged pain here last time, so the rebuild holds at ${weight}` +
+      (weight === st.schedule[idx] ? "" : ` instead of stepping to ${st.schedule[idx]}`) +
+      `. A clean session at ${st.schedule[idx]} is what moves it on — and if it keeps hurting, tell your coach.${why}`;
+  } else if (hold && hold.gate) {
+    const g = hold.gate;
+    note = `Your ${g.label} is at ${g.score}/10 — the rebuild holds at ${weight} today rather than stepping to ` +
+      `${st.schedule[idx]}. The step waits for a clean day; nothing is lost.${why}`;
+  } else {
+    note = `Rebuild week ${weekNo} of ${n}: ${weight} for ${say(mid ?? ceiling)} a set, finishing with about ` +
+      `three reps in the tank (RPE ${RAMP_RPE} at most). No grinding, no PRs — the point is to let joints and ` +
+      `tendons catch up with the muscle. ${tail}${why}`;
+  }
+  const fromTo = `${st.schedule[0]} → ${target} ${units}`;
+  return {
+    action: "ramp",
+    weight,
+    amount: mid ?? ceiling,
+    note,
+    headline: hold ? `Rebuild · holding week ${weekNo} of ${n}` : `Rebuild · week ${weekNo} of ${n} → ${target}`,
+    basis: `A planned rebuild, ${fromTo} over ${n} week${n === 1 ? "" : "s"}, set ${String(ramp.date || "").slice(0, 10)}` +
+      `${ramp.source === "reset" ? " from the lift's reset button" : " in the weekly review"}. ` +
+      `One step per calendar week, earned by a session at that week's weight without a pain flag.`,
+    range: { floor, ceiling },
+    ramp: { week: weekNo, weeks: n, schedule: st.schedule, from: st.schedule[0], to: target, hold: !!hold },
+    rpeCap: RAMP_RPE,
+    deload: true,          // a step back taken on purpose — charts and stalls read it so
+    reason: "ramp",
+    guard: hold ? (hold === "pain" ? "pain" : "symptom") : undefined,
+  };
+}

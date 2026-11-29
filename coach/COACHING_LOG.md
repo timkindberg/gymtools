@@ -5,6 +5,40 @@ thread. Newest entries at the top. When you change `js/program.js`, add an entry
 
 ---
 
+## 2026-11-29 — Rebuild ramps instead of grinding back up
+
+Tim's read on his injury: he'd been pushing his max as hard as possible week
+over week. He asked whether, after an injury or for a reset, it's better to
+drop the weight and ramp back up predictably over several weeks than to take
+a single deload week. It is. Graded return to load (rehab's ~5–10%/week, with
+pain staying at 3/10 or below and gone by the next day), 5/3/1's training-max
+reset, the evidence that load spikes relative to recent training go with
+injury, and tendons adapting more slowly than muscle all point the same way.
+Strength barely detrains in 2–3 weeks, so the lighter weeks cost little.
+
+- **New adjustment kind: a rebuild ramp.** `Lift: ramp FROM → TO over N weeks
+  — why`, or `reset 80% over 4 weeks` (a percentage of the last working
+  weight). It doesn't retire after one session the way other adjustments do.
+  It runs until its last step is earned.
+- **Rules** (`rampPrescription` in `js/engine.js`): one step per calendar week
+  (Mon–Sun). A step is earned by a session at that week's weight with no pain
+  flag. A second session in the same week repeats the weight, and a missed week
+  doesn't skip a step. Last session's pain flag, or a flare day on today's
+  check-in, holds the step. Reps are mid-range at RPE ≤ 7. Pain two sessions
+  running still means swapping the lift.
+- **⋯ → ↺ Reset this lift** on the card: 80% over 4 weeks, without waiting for a
+  review. **⋯ → ✕ End the rebuild** stops it.
+- Ramp sessions are logged as a deliberate step back (`deload`, reason
+  `ramp`), so charts and stall detection don't read them as a regression. They
+  don't count toward the whole-body deload cadence.
+- The coach report lists live ramps with the steps earned, and tells the
+  reviewer to prefer a ramp over a one-week deload for a lift that's flaring or
+  has been ground up.
+
+Reviewer guidance: when a pain flag or symptom trend shows on a heavy lift, set
+a ramp. Don't trim a single session. Size it at 5–10% a week, with the target
+at or a little under the old working weight.
+
 ## 2026-11-27 — Squat and deadlift earn their load twice
 
 Tim hurt himself squatting on the last Day A and asked whether, at these

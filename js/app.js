@@ -700,7 +700,7 @@ function exerciseCard(exDef, draft, idx, session = {}) {
   });
   // A deload only counts as one if he actually takes it — the flag is confirmed
   // against what he logs when the session is saved.
-  if (sugg && sugg.action === "deload") {
+  if (sugg && (sugg.action === "deload" || sugg.action === "ramp")) {
     entry.deload = true; entry.deloadTo = sugg.weight; entry.deloadReason = sugg.reason;
   } else { delete entry.deload; delete entry.deloadTo; delete entry.deloadReason; }
   // A deload week cuts volume as well as load, so take the set off the card
@@ -761,6 +761,21 @@ function exerciseCard(exDef, draft, idx, session = {}) {
         entry.sets.pop(); store.saveDraft(draft); navigate("session");
       }}) : null,
       entry.variant ? el("button.menu-item", { text: "↩  Back to " + exDef.name, onclick: () => swapTo(exDef.movement) }) : null,
+      // A reset without waiting for the weekly review: drop to ~80% and climb
+      // back one step a week. For when a lift's been ground up too hard, or
+      // something got tweaked.
+      sugg && sugg.ramp
+        ? el("button.menu-item", { text: "✕  End the rebuild", onclick: async () => {
+            if (!(await confirmDialog(`End the ${displayName} rebuild? The app goes back to normal progression from your last session.`, { okText: "End it" }))) return;
+            store.clearOverride(movementId); navigate("session");
+          }})
+        : sugg && sugg.weight != null && store.canResetLift(movementId) ? el("button.menu-item", { text: "↺  Reset this lift", onclick: async () => {
+            const plan = store.resetPlan(movementId);
+            if (!plan) { toast("Nothing logged to reset from yet"); return; }
+            if (!(await confirmDialog(`Reset ${displayName}? Drop to ${plan.schedule[0]} ${units()} and climb back to ${plan.to} over ${plan.weeks} weeks (${plan.schedule.join(" → ")}) — one step a week, easy reps, RPE 7 at most. A pain flag or a flare day holds the step.`, { okText: "Start the rebuild" }))) return;
+            const res = store.resetLift(movementId);
+            if (res.error) toast(res.error); else { toast("Rebuild set — week 1 starts now"); navigate("session"); }
+          }}) : null,
     ]),
   ]);
 
@@ -791,7 +806,9 @@ function exerciseCard(exDef, draft, idx, session = {}) {
   // are three separate facts you act on, so they get three separate cells.
   card.appendChild(el("div.rx-stats", {}, [
     el("span.stat", {}, [el("b", { text: String(entry.sets.length) }), el("span", { text: "sets" })]),
-    el("span.stat", {}, [el("b", { text: "RPE " + exDef.rpe }), el("span", { text: rpeHint(exDef.rpe) })]),
+    sugg && sugg.rpeCap
+      ? el("span.stat", {}, [el("b", { text: "RPE ≤" + sugg.rpeCap }), el("span", { text: "rebuild — 3 in the tank" })])
+      : el("span.stat", {}, [el("b", { text: "RPE " + exDef.rpe }), el("span", { text: rpeHint(exDef.rpe) })]),
     el("span.stat", {}, [el("b", { text: exDef.rest }), el("span", { text: "rest" })]),
   ]));
 
@@ -2205,7 +2222,7 @@ function overridesCard() {
   const ids = Object.keys(live);
   const card = el("div.card", {}, [
     el("h3", { text: "✎ Coach adjustments" }),
-    el("p.muted.small", { text: "Paste the adjustment block from your coach report review. One movement per line — \"Barbell Bench Press: 155 x 8 — take the jump\", \"Face Pull: — chin tucked\" for a note that keeps the app's numbers, or \"Barbell Row: clear\" to drop one. Each applies to that lift's next session only." }),
+    el("p.muted.small", { text: "Paste the adjustment block from your coach report review. One movement per line — \"Barbell Bench Press: 155 x 8 — take the jump\", \"Face Pull: — chin tucked\" for a note that keeps the app's numbers, or \"Barbell Row: clear\" to drop one. Each applies to that lift's next session only — except a rebuild: \"Barbell Box Squat: ramp 135 → 185 over 4 weeks — tweaked back\" (or \"reset 80% over 4 weeks\") drops the lift and climbs back one step a week." }),
   ]);
   const ta = el("textarea.input.report-input", { rows: 4, placeholder: "Barbell Bench Press: 155 x 8 — you left 3 in the tank" });
   card.appendChild(ta);
@@ -2220,9 +2237,11 @@ function overridesCard() {
     card.appendChild(el("h4.mt", { text: "In effect" }));
     ids.forEach((id) => {
       const ov = live[id];
+      const rb = ov.ramp ? store.rebuildFor(id) : null;
       card.appendChild(el("div.override-row", {}, [
         el("span.small", {
-          text: ov.weight == null && ov.amount == null ? `${movementName(id, id)} → 📝 note only` :
+          text: rb ? `${movementName(id, id)} → ↺ rebuild ${rb.schedule.join(" → ")} ${units()} · ${rb.step} of ${rb.weeks} weeks done` :
+            ov.weight == null && ov.amount == null ? `${movementName(id, id)} → 📝 note only` :
             `${movementName(id, id)} → ${ov.weight == null ? "—" : ov.weight + " " + units()}` +
             (ov.amount == null ? "" : ` × ${ov.amount}`) +
             (ov.engineWeight != null ? ` (app said ${ov.engineWeight})` : ""),
