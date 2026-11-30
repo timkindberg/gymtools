@@ -3,14 +3,17 @@
 // Data lives on THIS device only, so export/import is how you back up & move.
 // =============================================================================
 
-import { getMovement, resolveMovementId, movementName, seedSourcesFor } from "./movements.js";
+import { getMovement, resolveMovementId, movementName, seedSourcesFor, invertLoad } from "./movements.js";
 import {
   setAmount, setLoad, isLogged, estimate1RM, setVolume,
   formatSet, staticWarnings, measureInfo, prescriptionFor,
 } from "./measures.js";
 import { applyInferredRoles, workingSets, roleLabel, topWorkingLoad } from "./sets.js";
 import { workingEffort, rirFromRpe, harderSideLabel } from "./effort.js";
-import { nextPrescription, seedPrescription, summarize, stallState, warmupRamp } from "./engine.js";
+import {
+  nextPrescription, seedPrescription, summarize, stallState, warmupRamp,
+  rampPrescription, rampState, rampSchedule, resetFrom, canRamp, RESET_DEFAULTS, RAMP_MAX_WEEKS,
+} from "./engine.js";
 import { allExercises, findExercise, PROGRAM, GOALS } from "./program.js";
 import { goalProgress, weeksProgress, repEquivalents } from "./goals.js";
 
@@ -752,7 +755,7 @@ export function suggestion(movementId, prescription, context = {}) {
   // The review gets the last word — but only where it actually left one, and
   // never silently: the engine's own answer travels along in `engine` so both
   // the card and the next report can show what was corrected (#11).
-  return applyOverride(movementId, sugg);
+  return applyOverride(movementId, sugg, { prescription, symptoms: context.symptoms || null, flags: context.flags || (slot && slot.flags) || [] });
 }
 
 // A first-time movement's estimate, from a cousin with history (#12). Kept
@@ -796,6 +799,13 @@ export function getOverrides() {
   const d = load();
   const out = {};
   for (const [id, ov] of Object.entries(d.overrides || {})) {
+    // A rebuild ramp spans weeks on purpose; it retires when its last step is
+    // earned, not after the next session.
+    if (ov.ramp) {
+      const mv = getMovement(id);
+      if (mv && !rampState({ ...ov.ramp, date: ov.date }, mv, movementSessions(id)).done) out[id] = ov;
+      continue;
+    }
     const last = lastPerformance(id);
     // Trained since the correction was written → the correction is spent.
     if (last && ov.date && last.date > ov.date) continue;
@@ -821,8 +831,12 @@ export function setOverride(movementId, patch = {}) {
     units: d.profile.units,
     targetRpe: slotFor(id) ? slotFor(id).rpe : null,
   });
+  const ramp = patch.ramp
+    ? { from: Number(patch.ramp.from), to: Number(patch.ramp.to), weeks: Math.round(Number(patch.ramp.weeks)) }
+    : null;
   const ov = {
     movementId: id,
+    ...(ramp ? { ramp } : {}),
     weight: patch.weight == null ? null : Number(patch.weight),
     amount: patch.amount == null ? null : Number(patch.amount),
     note: patch.note || "",
@@ -850,9 +864,10 @@ export function getOverrideLog() { return (load().overrideLog || []).slice().rev
 
 // Merge a live override into an engine suggestion. Never mutates the engine's
 // answer — it rides along under `engine` so the difference stays visible.
-function applyOverride(movementId, sugg) {
+function applyOverride(movementId, sugg, context = {}) {
   const ov = overrideFor(movementId);
   if (!ov) return sugg;
+  if (ov.ramp) return applyRamp(movementId, ov, sugg, context);
   // A note with no numbers: the engine keeps the load, the coach adds a word on
   // how to do it. It rides on the card in plain sight, not behind the "?".
   if (ov.weight == null && ov.amount == null) {
@@ -884,6 +899,88 @@ function applyOverride(movementId, sugg) {
   };
 }
 
+// A rebuild ramp in place of the engine's number. Pain twice running still
+// wins — a lift that keeps hurting gets swapped, ramp or no ramp.
+function applyRamp(movementId, ov, sugg, context) {
+  if (sugg && sugg.action === "swap" && sugg.guard === "pain") return sugg;
+  const movement = getMovement(movementId);
+  const r = rampPrescription({
+    ramp: { ...ov.ramp, date: ov.date, note: ov.note, source: ov.source },
+    movement,
+    prescription: context.prescription || prescriptionFor(slotFor(movementId), movement),
+    history: movementSessions(movementId),
+    symptoms: context.symptoms || null,
+    flags: context.flags || [],
+    units: getProfile().units,
+  });
+  if (!r) return sugg;
+  return {
+    ...r,
+    stall: sugg ? sugg.stall : 0,
+    coachNote: ov.note || null,
+    engine: sugg ? { action: sugg.action, weight: sugg.weight, amount: sugg.amount, note: sugg.note } : null,
+  };
+}
+
+// The lift's last working weight — what a percentage reset is a percentage of.
+function lastWorkLoad(movementId) {
+  const h = movementSessions(movementId, 1)[0];
+  return h ? topWorkingLoad(workingSets(h.sets), getMovement(movementId)) : null;
+}
+
+// Set up a rebuild. Either explicit numbers ({ from, to, weeks }) or a
+// percentage of the last working weight ({ pct, weeks }) — the reset button and
+// "reset 80% over 4 weeks" both land here. Returns { ov } or { error }.
+export function startRamp(movementId, { from = null, to = null, pct = null, weeks = RESET_DEFAULTS.weeks, note = "", source = "review" } = {}) {
+  const id = resolveMovementId(movementId) || movementId;
+  const mv = getMovement(id);
+  if (!mv) return { error: "no movement by that name" };
+  if (!canRamp(mv)) return { error: "nothing to ramp — it has no load" };
+  const w = Math.round(Number(weeks));
+  if (!(w >= 2 && w <= RAMP_MAX_WEEKS)) return { error: `ramp length has to be 2–${RAMP_MAX_WEEKS} weeks` };
+  if (from == null) {
+    const work = to != null ? Number(to) : lastWorkLoad(id);
+    if (!(work > 0)) return { error: "no working weight logged yet to reset from" };
+    const start = resetFrom(mv, work, pct == null ? RESET_DEFAULTS.pct : pct);
+    if (start == null) return { error: "an assist stack needs numbers — \"ramp 100 → 70 over 4 weeks\"" };
+    from = start; to = work;
+  }
+  from = Number(from); to = Number(to);
+  if (!(from >= 0) || !(to >= 0)) return { error: "ramp weights have to be numbers" };
+  const easier = invertLoad(mv) ? from > to : from < to;
+  if (!easier) return { error: `a ramp starts lighter than it ends (${from} → ${to})` };
+  return { ov: setOverride(id, { ramp: { from, to, weeks: w }, note, source }) };
+}
+
+// The reset button: 80% of the last working weight, back over 4 weeks.
+export function resetLift(movementId, opts = {}) {
+  return startRamp(movementId, { pct: RESET_DEFAULTS.pct, weeks: RESET_DEFAULTS.weeks, source: "reset", ...opts });
+}
+
+// What the reset button would set, without setting it — for the confirm.
+export function resetPlan(movementId, { pct = RESET_DEFAULTS.pct, weeks = RESET_DEFAULTS.weeks } = {}) {
+  const mv = getMovement(movementId);
+  const work = lastWorkLoad(movementId);
+  const from = resetFrom(mv, work, pct);
+  if (from == null || !(from < work)) return null;
+  return { from, to: work, weeks, schedule: rampSchedule(mv, from, work, weeks) };
+}
+
+// The button only shows where a percentage reset makes sense.
+export function canResetLift(movementId) {
+  const mv = getMovement(movementId);
+  return !!mv && canRamp(mv) && !invertLoad(mv) && lastWorkLoad(movementId) > 0;
+}
+
+// A live ramp's schedule, for Settings and the report.
+export function rebuildFor(movementId) {
+  const ov = overrideFor(movementId);
+  if (!ov || !ov.ramp) return null;
+  const mv = getMovement(movementId);
+  const st = rampState({ ...ov.ramp, date: ov.date }, mv, movementSessions(movementId));
+  return { ...ov.ramp, schedule: st.schedule, step: st.step, earnedThisWeek: st.earnedThisWeek, note: ov.note, date: ov.date, source: ov.source };
+}
+
 // Parse the lines a review hands back. One movement per line:
 //
 //   Barbell Bench Press: 155 x 8 — you left three in the tank, take the jump
@@ -911,6 +1008,14 @@ export function applyOverrideText(text) {
       cleared.push(movementName(id, id));
       continue;
     }
+    if (/^(ramp|rebuild|reset)\b/i.test(rest)) {
+      const r = parseRamp(rest);
+      if (r.error) { errors.push(`${line} — ${r.error}`); continue; }
+      const res = startRamp(id, r);
+      if (res.error) { errors.push(`${movementName(id, id)} — ${res.error}`); continue; }
+      applied.push(movementName(id, id));
+      continue;
+    }
     const nums = rest.match(/^([\d.]+)\s*(?:[x×]\s*([\d.]+))?/);
     if (!nums) {
       const note = rest.replace(/^[—–-]+\s*/, "").trim();
@@ -924,6 +1029,31 @@ export function applyOverrideText(text) {
     applied.push(movementName(id, id));
   }
   return { applied, cleared, errors };
+}
+
+// "ramp 135 → 185 over 4 weeks — tweaked back", "reset 80% over 4 weeks",
+// "reset" on its own (80%, 4 weeks). The note follows a dash, as everywhere.
+export function parseRamp(text) {
+  // A dash followed by a digit is the arrow ("135 – 185"), not the note.
+  const split = String(text).match(/^(.*?)\s*(?:[—–]|\s-)\s*(?=[^\d\s])(.*)$/);
+  const head = (split ? split[1] : String(text)).trim();
+  const note = (split ? split[2] : "").trim();
+  const body = head.replace(/^(ramp|rebuild|reset)\b\s*/i, "");
+  const out = { note, weeks: RESET_DEFAULTS.weeks };
+  const wk = body.match(/(?:over\s+)?(\d+)\s*(?:weeks?|wks?|w)\b/i);
+  if (wk) out.weeks = Number(wk[1]);
+  const rest = wk ? body.replace(wk[0], " ") : body;
+  const pair = rest.match(/([\d.]+)\s*(?:→|->|to|–|-)\s*([\d.]+)/i);
+  const pct = rest.match(/([\d.]+)\s*%/);
+  if (pair) { out.from = Number(pair[1]); out.to = Number(pair[2]); }
+  else if (pct) {
+    const v = Number(pct[1]) / 100;
+    if (!(v > 0.3 && v < 1)) return { error: "a reset percentage has to be between 30% and 100%" };
+    out.pct = v;
+  } else if (rest.trim() && !/^over$/i.test(rest.trim())) {
+    return { error: 'expected "ramp 135 → 185 over 4 weeks" or "reset 80% over 4 weeks"' };
+  }
+  return out;
 }
 
 // One stall definition, shared by the engine and the coach report (#8) — reps
@@ -1557,7 +1687,8 @@ export function coachReport() {
       const load = n.weight == null ? "" : `${n.weight}${p.units} × `;
       const amount = n.amount == null ? "—" : `${n.amount}${n.measure === "reps" ? " reps" : info.unit}`;
       L.push(`- **${n.name}**${n.slot ? ` (slot ${n.slot})` : ""} → **${load}${amount}** · ${n.action}` +
-        (n.override ? " · ⚑ coach override in effect" : n.coachNoteOnly ? " · 📝 coach note in effect" : ""));
+        (n.ramp ? ` · ↺ rebuild week ${n.ramp.week} of ${n.ramp.weeks} (${n.ramp.schedule.join(" → ")})`
+          : n.override ? " · ⚑ coach override in effect" : n.coachNoteOnly ? " · 📝 coach note in effect" : ""));
       L.push(`  - ${n.note}`);
       if (n.coachNoteOnly) L.push(`  - Coach's note: ${n.coachNote}`);
       if (n.basis) L.push(`  - _${n.basis}_`);
@@ -1653,7 +1784,7 @@ export function coachReport() {
       });
       L.push(`- **${entryName(e)}**: ${sets.join(", ")}` +
         (e.harderSide ? ` · ⇄ ${harderSideLabel(e.harderSide)} side harder` : "") +
-        (e.deload ? " · deload" : "") + (e.pain ? " · ⚠️ pain" : ""));
+        (e.deload ? (e.deloadReason === "ramp" ? " · rebuild ramp" : " · deload") : "") + (e.pain ? " · ⚠️ pain" : ""));
       if (e.note && e.note.trim()) L.push(`  - _"${e.note.trim()}"_`);
     });
     if (s.notes && s.notes.trim()) L.push(`- Session note: _"${s.notes.trim()}"_`);
@@ -1754,6 +1885,14 @@ export function coachReport() {
   if (liveIds.length) {
     liveIds.forEach((id) => {
       const ov = live[id];
+      if (ov.ramp) {
+        const r = rebuildFor(id);
+        const sched = r ? r.schedule.map((w, i) => (i < r.step ? `~~${w}~~` : String(w))).join(" → ") : "";
+        L.push(`- **${movementName(id, id)}** → rebuild ramp ${ov.ramp.from} → ${ov.ramp.to}${p.units} over ${ov.ramp.weeks} weeks ` +
+          `(set ${ov.date.slice(0, 10)}${ov.source === "reset" ? " with the reset button" : ""}; ${r ? r.step : 0} of ${ov.ramp.weeks} steps earned: ${sched})` +
+          (ov.note ? ` — ${ov.note}` : ""));
+        return;
+      }
       if (ov.weight == null && ov.amount == null) {
         L.push(`- **${movementName(id, id)}** → note only, the engine's numbers stand (set ${ov.date.slice(0, 10)}) — ${ov.note}`);
         return;
@@ -1763,11 +1902,11 @@ export function coachReport() {
         ` (set ${ov.date.slice(0, 10)}; the app had ${ov.engineWeight == null ? "no number" : ov.engineWeight + p.units})` +
         (ov.note ? ` — ${ov.note}` : ""));
     });
-    L.push("- These apply to each movement's next session only, then the engine takes over again.");
+    L.push("- One-off adjustments apply to each movement's next session only, then the engine takes over again. A rebuild ramp runs until its last weekly step is earned.");
   } else {
     L.push("- None in effect — every number above is the engine's own.");
   }
-  const log = getOverrideLog().filter((ov) => ov.engineWeight != null && ov.weight != null);
+  const log = getOverrideLog().filter((ov) => !ov.ramp && ov.engineWeight != null && ov.weight != null);
   if (log.length >= 2) {
     const up = log.filter((ov) => ov.weight > ov.engineWeight).length;
     const down = log.filter((ov) => ov.weight < ov.engineWeight).length;
@@ -1801,8 +1940,11 @@ export function coachReport() {
   L.push("");
   L.push("If you want to change what the app prescribes next session, end your reply with a fenced block of adjustment lines — one movement per line, `weight × reps — why`, `— note` on its own to keep the app's numbers and just put a note on the card, or `clear` to drop an existing one. I paste it straight into Settings → Coach adjustments:");
   L.push("");
+  L.push("When a lift has been ground up week after week, is flaring, or needs a reset after a tweak, prefer a **rebuild ramp** to a one-week deload: `ramp FROM → TO over N weeks — why` (or `reset 80% over 4 weeks`, a percentage of the last working weight). It drops the lift, then climbs one step per calendar week at mid-range reps and RPE ≤ 7, holds a step on a pain flag or flare day, and hands the lift back to normal progression at TO. Aim for roughly 5–10% a week.");
+  L.push("");
   L.push("```");
   L.push("Barbell Bench Press: 155 x 8 — you left 3 in the tank, take the jump");
+  L.push("Barbell Box Squat: ramp 135 → 185 over 4 weeks — low back tweak, rebuild before pushing again");
   L.push("Incline DB Curl: clear");
   L.push("```");
   return L.join("\n");

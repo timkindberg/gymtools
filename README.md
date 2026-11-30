@@ -128,7 +128,7 @@ because your data lives only on your device (nothing syncs to a server).
 | Daily | Check in, lift, log | Auto-progresses loads, rest timer, swaps | — |
 | Weekly | Glance at Progress | Trends, stalls, symptom lines | — |
 | ~Every 4 weeks | **Settings → Coach report → Copy**, paste into a Claude chat, ask for an update | Generates the report | Reviews it, edits `js/program.js`, pushes → your app updates |
-| Same conversation | Paste Claude's adjustment block into **Settings → Coach adjustments** | Applies it to each lift's next session | Hands back `Barbell Bench Press: 155 x 8 — take the jump` |
+| Same conversation | Paste Claude's adjustment block into **Settings → Coach adjustments** | Applies it to each lift's next session (a rebuild ramp runs for weeks) | Hands back `Barbell Bench Press: 155 x 8 — take the jump` |
 | Anytime | Stall or pain? Send the report | | Reacts |
 
 The report leads with **what the app will prescribe next session** for every
@@ -138,6 +138,20 @@ review corrects. Corrections come back as one line per movement, apply to that
 lift's **next session only**, and are recorded next to what the app had proposed:
 if the review keeps pushing a number up, the report says the increments are too
 small.
+
+**Rebuild ramps** are the exception to "next session only". When a lift has been
+ground up week after week, or something got tweaked, the fix is usually not one
+light week — it's dropping the lift and climbing back on a schedule:
+`Barbell Box Squat: ramp 135 → 185 over 4 weeks — low back tweak` (or
+`reset 80% over 4 weeks`, a percentage of your last working weight). The card
+then reads *Rebuild · week 2 of 4 → 185*: mid-range reps, RPE 7 at most, one
+step per **calendar week**. A second session in the same week repeats the
+weight, and a missed week doesn't jump two steps. A step only counts once you do
+a session at that weight with no pain flag. A pain flag, or a flare day on the
+check-in, holds you where you are. Once you earn the last step, normal
+progression takes the lift back. You don't need a review for it either: **⋯ →
+↺ Reset this lift** on any loaded lift sets up 80% over 4 weeks after showing
+you the schedule, and **⋯ → ✕ End the rebuild** stops it.
 
 Claude's memory of you lives in [`coach/PROFILE.md`](coach/PROFILE.md) and the
 [`coach/COACHING_LOG.md`](coach/COACHING_LOG.md), so any future session is
