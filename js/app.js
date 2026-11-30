@@ -807,7 +807,7 @@ function exerciseCard(exDef, draft, idx, session = {}) {
   card.appendChild(el("div.rx-stats", {}, [
     el("span.stat", {}, [el("b", { text: String(entry.sets.length) }), el("span", { text: "sets" })]),
     sugg && sugg.rpeCap
-      ? el("span.stat", {}, [el("b", { text: "RPE ≤" + sugg.rpeCap }), el("span", { text: "rebuild — 3 in the tank" })])
+      ? el("span.stat", {}, [el("b", { text: "RPE ≤" + sugg.rpeCap }), el("span", { text: "easy" })])
       : el("span.stat", {}, [el("b", { text: "RPE " + exDef.rpe }), el("span", { text: rpeHint(exDef.rpe) })]),
     el("span.stat", {}, [el("b", { text: exDef.rest }), el("span", { text: "rest" })]),
   ]));

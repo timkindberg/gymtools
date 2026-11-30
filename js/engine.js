@@ -654,6 +654,15 @@ export function progressionTerms(sugg, { movement = null, prescription = null, u
   const amount = sugg.amount;
   const ceiling = (sugg.range && sugg.range.ceiling) || (prescription && prescription.max) || null;
 
+  // A rebuild's terms are its schedule, not double progression's jump.
+  if (sugg.action === "ramp" && sugg.ramp) {
+    const r = sugg.ramp;
+    const next = r.week < r.weeks ? r.schedule[r.week] : null;
+    if (r.hold) return `Rebuild on hold at ${sugg.weight} — a clean session at ${r.schedule[r.week - 1]} moves it on.`;
+    return `${say(amount)} a set, easy — 3 left in the tank. ` +
+      (next == null ? `Last rebuild week; normal progression from ${r.to} ${units} after.`
+        : `Next week ${next} ${units}, ${r.to} by week ${r.weeks}.`);
+  }
   if (sugg.guard === "pain") return "Hold today — pain was flagged here. Nothing to earn.";
   if (sugg.guard === "symptom") return "Hold today. The load will still be there when it settles.";
   if (sugg.action === "deload") return `Deload: ${say(amount)} at ${sugg.weight}, then back to ${sugg.from}.`;

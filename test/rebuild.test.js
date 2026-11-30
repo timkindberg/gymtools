@@ -8,7 +8,7 @@ import { installBrowserGlobals, readFixture } from "./helpers.js";
 installBrowserGlobals();
 
 import {
-  rampSchedule, rampState, rampPrescription, resetFrom, weekKey, RAMP_RPE,
+  rampSchedule, rampState, rampPrescription, resetFrom, weekKey, RAMP_RPE, progressionTerms,
 } from "../js/engine.js";
 import { getMovement } from "../js/movements.js";
 import { repRange } from "../js/measures.js";
@@ -162,4 +162,11 @@ test("the report lists a live rebuild and teaches the ramp syntax", () => {
   assert.match(md, /Barbell Box Squat\*\* → rebuild ramp 130 → 165lb over 4 weeks/);
   assert.match(md, /rebuild week 1 of 4/);
   assert.match(md, /ramp FROM → TO over N weeks/);
+});
+
+test("the card's terms line states the rebuild schedule, not a double-progression jump", () => {
+  const r = rampPrescription({ ramp: RAMP, movement: SQUAT, prescription: repRange(5, 8), history: [], today: W1 });
+  const terms = progressionTerms(r, { movement: SQUAT, prescription: repRange(5, 8) });
+  assert.match(terms, /Next week 150 lb, 185 by week 4/);
+  assert.doesNotMatch(terms, /sessions running/);
 });
