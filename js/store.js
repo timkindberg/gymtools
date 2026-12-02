@@ -3,7 +3,7 @@
 // Data lives on THIS device only, so export/import is how you back up & move.
 // =============================================================================
 
-import { getMovement, resolveMovementId, movementName, seedSourcesFor, invertLoad } from "./movements.js";
+import { getMovement, resolveMovementId, movementName, seedSourcesFor, invertLoad, isCustomMovement } from "./movements.js";
 import {
   setAmount, setLoad, isLogged, estimate1RM, setVolume,
   formatSet, staticWarnings, measureInfo, prescriptionFor,
@@ -1481,7 +1481,8 @@ function slotFor(movementId) {
 }
 
 export function nextSessionProposals() {
-  return loggedMovementIds().map((id) => {
+  // A custom movement has no registry facts to prescribe from — it's logged, not coached.
+  return loggedMovementIds().filter((id) => !isCustomMovement(id)).map((id) => {
     const mv = getMovement(id);
     const slot = slotFor(id);
     const prescription = prescriptionFor(slot, mv);
@@ -1775,6 +1776,11 @@ export function coachReport() {
     L.push(`### ${s.date.slice(0, 10)}${s.day ? " · day " + s.day : ""}`);
     (s.entries || []).forEach((e) => {
       const logged = loggedSets(e.sets);
+      // A lift skipped on purpose is information; one just left blank isn't.
+      if (e.skipped && !logged.length) {
+        L.push(`- **${entryName(e)}**: ⤼ skipped on purpose${e.skipReason ? ` — "${e.skipReason}"` : ""}`);
+        return;
+      }
       if (!logged.length) return;
       const mv = getMovement(e.movementId);
       const sets = logged.map((x) => {
@@ -1782,7 +1788,8 @@ export function coachReport() {
         const rpe = x.rpe != null ? ` @RPE${x.rpe}` : "";
         return `${formatSet(mv, x)}${rpe}${role === "work" ? "" : ` [${role}]`}${x.suspect ? " [⚠️ flagged]" : ""}`;
       });
-      L.push(`- **${entryName(e)}**: ${sets.join(", ")}` +
+      L.push(`- **${entryName(e)}**${e.adhoc ? " (added on the day" + (isCustomMovement(e.movementId) ? ", custom" : "") + ")" : ""}: ${sets.join(", ")}` +
+        (e.skipped ? ` · ⤼ cut short${e.skipReason ? ` — "${e.skipReason}"` : ""}` : "") +
         (e.harderSide ? ` · ⇄ ${harderSideLabel(e.harderSide)} side harder` : "") +
         (e.deload ? (e.deloadReason === "ramp" ? " · rebuild ramp" : " · deload") : "") + (e.pain ? " · ⚠️ pain" : ""));
       if (e.note && e.note.trim()) L.push(`  - _"${e.note.trim()}"_`);
@@ -1867,6 +1874,17 @@ export function coachReport() {
     if (e.pain) pains.push(`${entryName(e)} (${s.date.slice(0, 10)})${e.note ? ": " + e.note : ""}`);
   }));
   if (pains.length) L.push(`- ⚠️ Pain flagged on: ${pains.slice(0, 6).join("; ")}`);
+  // Skips and additions are the athlete editing the program in the gym. A slot
+  // that keeps getting skipped, or a movement that keeps getting added, is a
+  // program change asking to be made.
+  const skips = [], adds = {};
+  sessions.slice(0, 12).forEach((s) => (s.entries || []).forEach((e) => {
+    if (e.skipped) skips.push(`${entryName(e)} (${s.date.slice(0, 10)})${e.skipReason ? ": " + e.skipReason : ""}`);
+    if (e.adhoc && loggedSets(e.sets).length) adds[entryName(e)] = (adds[entryName(e)] || 0) + 1;
+  }));
+  if (skips.length) L.push(`- ⤼ Skipped on purpose: ${skips.slice(0, 8).join("; ")}`);
+  const addList = Object.entries(adds).sort((a, b) => b[1] - a[1]);
+  if (addList.length) L.push(`- ＋ Added on the day: ${addList.map(([n, c]) => c > 1 ? `${n} ×${c}` : n).join("; ")}`);
   L.push("");
 
   // recent notes

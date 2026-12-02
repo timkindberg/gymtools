@@ -387,7 +387,23 @@ export function resolveMovementId(value) {
 
 export function movementName(slug, fallback = null) {
   const mv = getMovement(slug);
-  return mv ? mv.name : fallback;
+  if (mv) return mv.name;
+  if (isCustomMovement(slug)) return slug.slice(CUSTOM_PREFIX.length);
+  return fallback;
+}
+
+// ---- Custom movements --------------------------------------------------------
+// Something typed in mid-session that isn't in the registry ("Sled push"). The
+// name IS the identity, so doing it again next month — picked from the list or
+// typed the same way — lands in the same history. No registry facts means no
+// engine: it's logged and charted, never prescribed.
+const CUSTOM_PREFIX = "custom:";
+export function isCustomMovement(id) {
+  return typeof id === "string" && id.startsWith(CUSTOM_PREFIX);
+}
+export function customMovementId(name) {
+  const clean = String(name || "").replace(/\s+/g, " ").trim();
+  return clean ? CUSTOM_PREFIX + clean : null;
 }
 
 // The one place that answers "what did I actually do in this slot?".

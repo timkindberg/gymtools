@@ -3,9 +3,9 @@
 // =============================================================================
 import {
   PROGRAM, PRINCIPLES, DISCLAIMER, SYMPTOMS, WATCH_METRICS, MOBILITY_ROUTINE, FLAG_LABELS,
-  dayForDate, dayById, alternativeNames, findExercise, restSeconds,
+  dayForDate, dayById, alternativeNames, findExercise, restSeconds, allExercises,
 } from "./program.js";
-import { getMovement, movementName, loadLabel } from "./movements.js";
+import { getMovement, movementName, loadLabel, MOVEMENTS, isCustomMovement, customMovementId } from "./movements.js";
 import {
   measureInfo, prescriptionFor, formatSet, setAmount, setLoad,
   isLogged, validateSet,
@@ -357,7 +357,8 @@ route("session", () => {
   // pile-up no amount of card-level tidying fixes, so everything but the lift
   // you're on collapses to a line — name, what it asks for, and a dot per set.
   const ctx = { deload: deload.due, symptoms: draft.symptoms };
-  const groups = exerciseGroups(day.exercises);
+  // The day's program, plus anything added on the floor today.
+  const groups = exerciseGroups([...day.exercises, ...(draft.extras || [])]);
   const activeGroup = activeGroupIndex(groups, draft);
 
   view.appendChild(sessionProgress(draft, groups, activeGroup));
@@ -374,6 +375,7 @@ route("session", () => {
       group.forEach(({ exDef }) => view.appendChild(collapsedExercise(exDef, draft, groups, gi)));
     }
   });
+  view.appendChild(el("button.btn.ghost.full.add-exercise", { text: "＋ Add exercise", onclick: () => addExerciseFlow(draft) }));
 
   // Cooldown
   view.appendChild(collapsible("🧘 Cool-down", day.cooldown.map(warmItem), false));
@@ -492,7 +494,13 @@ function blankEntry(exDef) {
     sets: Array.from({ length: exDef.sets }, () => ({ weight: null, amount: null, role: "work", done: false })),
     pain: false,
     note: "",
+    ...(exDef.adhoc ? { adhoc: true, prescription: exDef.prescription || null } : {}),
   };
+}
+
+// The slot definition behind an entry: the program's, or one added today.
+function exDefFor(draft, exerciseId) {
+  return ((draft && draft.extras) || []).find((x) => x.id === exerciseId) || findExercise(exerciseId);
 }
 
 // ---------------------------------------------------------------------------
@@ -521,7 +529,10 @@ function exerciseGroups(exercises) {
 function entryProgress(draft, exDef) {
   const entry = (draft.entries || []).find((e) => e.exerciseId === exDef.id);
   const sets = (entry && entry.sets) || [];
-  return { total: sets.length || Number(exDef.sets) || 3, done: sets.filter((x) => x.done || isLogged(x)).length };
+  const total = sets.length || Number(exDef.sets) || 3;
+  // Skipped on purpose is finished with — the stack moves past it.
+  if (entry && entry.skipped) return { total, done: total, skipped: true };
+  return { total, done: sets.filter((x) => x.done || isLogged(x)).length };
 }
 
 const groupDone = (draft, group) => group.every(({ exDef }) => {
@@ -571,7 +582,7 @@ function collapsedExercise(exDef, draft, groups, gi) {
 
   // Done → what you actually did. Not done → what it's going to ask for.
   const logged = (entry && store.loggedSets(entry.sets)) || [];
-  const sugg = complete ? null : store.suggestion(movementId, prescription, {
+  const sugg = complete || isCustomMovement(movementId) ? null : store.suggestion(movementId, prescription, {
     symptoms: draft.symptoms, flags: exDef.flags || [],
   });
   const load = complete
@@ -580,13 +591,14 @@ function collapsedExercise(exDef, draft, groups, gi) {
   const amount = complete
     ? Math.max(0, ...logged.map((x) => setAmount(x) || 0))
     : (sugg && sugg.amount != null ? sugg.amount : prescription.max);
-  const summary = (load != null ? `${load} × ` : "") +
-    (measure === "reps" ? amount : `${amount}${info.unit}`);
+  const summary = progress.skipped
+    ? "⤼ skipped"
+    : (load != null ? `${load} × ` : "") + (measure === "reps" ? amount : `${amount}${info.unit}`);
 
   const dots = el("span.set-dots", {}, Array.from({ length: progress.total }, (_, i) =>
     el("span.dot" + (i < progress.done ? ".on" : ""))));
 
-  const row = el("div.stack-row" + (complete ? ".done" : "") + (entry && entry.pain ? ".has-pain" : ""), {
+  const row = el("div.stack-row" + (complete ? ".done" : "") + (progress.skipped ? ".skipped" : "") + (entry && entry.pain ? ".has-pain" : ""), {
     role: "button", tabindex: 0,
     onclick: () => openGroup(draft, groups, gi),
   }, [
@@ -594,8 +606,9 @@ function collapsedExercise(exDef, draft, groups, gi) {
     el("span.stack-name", {}, [
       el("span", { text: movementName(movementId, exDef.name) }),
       exDef.ss ? el("span.ss-badge.tiny", { text: "⇄ " + exDef.ss }) : null,
+      exDef.adhoc ? el("span.added-badge.tiny", { text: "＋ added" }) : null,
     ]),
-    el("span.stack-rx" + (complete ? ".done" : ""), { text: summary }),
+    el("span.stack-rx" + (complete && !progress.skipped ? ".done" : ""), { text: summary }),
   ]);
   row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); row.click(); } });
   return row;
@@ -680,6 +693,7 @@ function drawerChip(strip, host, label, build) {
 
 function exerciseCard(exDef, draft, idx, session = {}) {
   const entry = entryForSlot(draft, exDef);
+  if (entry.skipped) return skippedCard(exDef, draft, entry, idx);
 
   // The movement actually being performed here — the slot's default, or
   // whatever 🎲 landed on. Everything below reads from this, not from the slot.
@@ -693,7 +707,8 @@ function exerciseCard(exDef, draft, idx, session = {}) {
 
   // Everything the engine can't know from history alone: how the joints this
   // lift leans on feel today, and whether the calendar says deload (#7, #8).
-  const sugg = store.suggestion(movementId, prescription, {
+  const custom = isCustomMovement(movementId);
+  const sugg = custom ? null : store.suggestion(movementId, prescription, {
     symptoms: session.symptoms || draft.symptoms,
     flags: exDef.flags || [],
     scheduledDeload: !!session.deload,
@@ -726,6 +741,7 @@ function exerciseCard(exDef, draft, idx, session = {}) {
   const startWeight = sugg && sugg.weight != null
     ? sugg.weight
     : seed ? seed.weight
+    : custom && last ? topWorkingLoad(store.loggedSets(last.sets), null)
     : unreadable && unreadable.load ? unreadable.load
     : (!entry.variant && exDef.start != null ? exDef.start : null);
   const startAmount = sugg && sugg.amount != null ? sugg.amount : target;
@@ -761,6 +777,9 @@ function exerciseCard(exDef, draft, idx, session = {}) {
         entry.sets.pop(); store.saveDraft(draft); navigate("session");
       }}) : null,
       entry.variant ? el("button.menu-item", { text: "↩  Back to " + exDef.name, onclick: () => swapTo(exDef.movement) }) : null,
+      exDef.adhoc
+        ? el("button.menu-item", { text: "✕  Remove from today", onclick: () => removeExtra(draft, exDef, entry) })
+        : el("button.menu-item", { text: "⤼  Skip it today", onclick: () => skipFlow(draft, entry, displayName) }),
       // A reset without waiting for the weekly review: drop to ~80% and climb
       // back one step a week. For when a lift's been ground up too hard, or
       // something got tweaked.
@@ -786,6 +805,7 @@ function exerciseCard(exDef, draft, idx, session = {}) {
         el("h3", { text: displayName }),
         exDef.ss ? el("span.ss-badge", { text: "⇄ " + exDef.ss }) : null,
         exDef.learn ? el("span.learn-badge", { text: "🎥" }) : null,
+        exDef.adhoc ? el("span.added-badge", { text: "＋ added" }) : null,
       ]),
       el("p.muted.tiny", { text: exDef.target + (entry.variant ? " · swapped from " + exDef.name : "") }),
     ]),
@@ -842,7 +862,11 @@ function exerciseCard(exDef, draft, idx, session = {}) {
     // No history for THIS movement. A seed from a related lift (#12) reads as an
     // estimate; with nothing to seed from, coach the weight pick instead.
     const amountHint = measure === "reps" ? `${target} reps` : `${target}${info.unit}`;
-    card.appendChild(seed
+    card.appendChild(custom
+      ? el("p.rx-seed", { text: last
+          ? `Your own addition — no auto-progression, so pick the load. ${relDay(last.date)} you did ${store.loggedSets(last.sets).map((x) => setText(movement, x)).join(", ")}.`
+          : "Your own addition — log what you do and it keeps its own history. There's no auto-progression for custom exercises." })
+      : seed
       ? el("p.rx-seed", { text: "≈ " + seed.note })
       : unreadable
         ? el("p.rx-seed.unreadable", { text:
@@ -908,7 +932,7 @@ function exerciseCard(exDef, draft, idx, session = {}) {
       })]);
     }));
   }
-  strip.appendChild(drawerChip(strip, drawerHost, "📋 Cues", () => {
+  if (!exDef.adhoc) strip.appendChild(drawerChip(strip, drawerHost, "📋 Cues", () => {
     const box = el("div.drawer");
     if (entry.variant) {
       box.appendChild(el("p", { text: `You swapped to ${displayName} — it fills the same slot as ${exDef.name}. The flags are why this slot is in your program.` }));
@@ -982,12 +1006,184 @@ function exerciseCard(exDef, draft, idx, session = {}) {
     }}),
     el("button.btn.ghost.small", { text: "✎ note", onclick: showNote }),
     painBtn,
+    exDef.adhoc ? null : el("button.btn.ghost.small", { text: "⤼ skip", title: "Skip this one today, on purpose", onclick: () => skipFlow(draft, entry, displayName) }),
   ]));
   card.appendChild(noteHost);
   if (entry.note) showNote();
   if (entry.pain) card.classList.add("has-pain");
 
   return card;
+}
+
+// ---- Skipped on purpose --------------------------------------------------------
+// Not the same as left blank. A skip carries the why ("cable station taken",
+// "knee said no"), and the coach report reads it: a slot that keeps getting
+// skipped for the same reason is a program change asking to be made.
+const SKIP_REASONS = ["Equipment taken", "Out of time", "Pain / injury", "Too gassed", "Did it elsewhere"];
+
+function skipDialog(name) {
+  return new Promise((resolve) => {
+    const input = el("input.input", { type: "text", placeholder: "Or type a reason…", maxlength: 120 });
+    const overlay = el("div.modal-overlay", { onclick: (e) => { if (e.target === overlay) done(null); } });
+    const go = el("button.btn.primary", { text: "Skip it", onclick: () => done(input.value.trim()) });
+    const sync = () => { go.disabled = !input.value.trim(); };
+    sync();
+    input.addEventListener("input", sync);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter" && input.value.trim()) done(input.value.trim()); });
+    overlay.appendChild(el("div.modal", {}, [
+      el("p.modal-msg", { text: `Skip ${name} today — why?` }),
+      el("div.reason-chips", {}, SKIP_REASONS.map((r) =>
+        el("button.chip-btn", { text: r, onclick: () => done(r) }))),
+      el("div.modal-field", {}, [input]),
+      el("div.modal-actions", {}, [el("button.btn.ghost", { text: "Cancel", onclick: () => done(null) }), go]),
+    ]));
+    document.body.appendChild(overlay);
+    function done(v) { overlay.remove(); resolve(v || null); }
+  });
+}
+
+async function skipFlow(draft, entry, name) {
+  const reason = await skipDialog(name);
+  if (!reason) return;
+  entry.skipped = true;
+  entry.skipReason = reason;
+  // Move on: the next lift with work left opens, exactly as finishing one would
+  // — forward from here first, so a skip mid-session doesn't bounce you back up.
+  const day = PROGRAM.days.find((d) => d.id === draft.dayId);
+  const groups = exerciseGroups([...((day && day.exercises) || []), ...(draft.extras || [])]);
+  const here = groups.findIndex((g) => g.some(({ exDef }) => exDef.id === entry.exerciseId));
+  const order = [...groups.slice(here + 1), ...groups.slice(0, Math.max(0, here))];
+  const next = order.find((g) => !groupDone(draft, g));
+  draft.activeId = next ? next[0].exDef.id : entry.exerciseId;
+  store.saveDraft(draft);
+  toast(`Skipped — ${reason}`);
+  navigate("session");
+}
+
+// A skipped lift's open card: what was skipped, why, and the way back.
+function skippedCard(exDef, draft, entry, idx) {
+  const movementId = entry.variant || entry.movementId || exDef.movement;
+  const name = movementName(movementId, entry.variantName || exDef.name);
+  const logged = store.loggedSets(entry.sets);
+  return el("div.card.exercise.skipped", {}, [
+    el("div.ex-head", {}, [
+      el("div.ex-idx", { text: String(idx + 1) }),
+      el("div.ex-title", {}, [
+        el("div.title-row", {}, [el("h3", { text: name })]),
+        el("p.muted.tiny", { text: exDef.target }),
+      ]),
+    ]),
+    el("p.skip-reason", { text: "⤼ Skipped on purpose — " + (entry.skipReason || "no reason given") }),
+    logged.length ? el("p.tiny.muted", { text: `Cut short after ${logged.length} set${logged.length === 1 ? "" : "s"} — those still count.` }) : null,
+    el("div.set-tools", {}, [
+      el("button.btn.ghost.small", { text: "↩ Undo skip", onclick: () => {
+        delete entry.skipped; delete entry.skipReason;
+        draft.activeId = exDef.id;
+        store.saveDraft(draft); navigate("session");
+      }}),
+      el("button.btn.ghost.small", { text: "✎ Change reason", onclick: async () => {
+        const reason = await skipDialog(name);
+        if (!reason) return;
+        entry.skipReason = reason; store.saveDraft(draft); navigate("session");
+      }}),
+    ]),
+  ]);
+}
+
+// ---- Added on the day -----------------------------------------------------------
+// The program is the plan, not a cage. Anything from the registry can be added
+// (it keeps its own history and gets the engine's prescription), or a name typed
+// in for something the registry doesn't know.
+const PICKER_LIMIT = 60;
+
+function pickerOptions() {
+  const registry = Object.values(MOVEMENTS).map((mv) => ({
+    id: mv.slug, name: mv.name, meta: [mv.implement, String(mv.pattern || "").replace(/-/g, " ")].filter(Boolean).join(" · "),
+  }));
+  const custom = store.loggedMovementIds().filter(isCustomMovement).map((id) => ({
+    id, name: movementName(id), meta: "custom",
+  }));
+  return [...custom, ...registry].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function addExerciseDialog() {
+  return new Promise((resolve) => {
+    const all = pickerOptions();
+    const input = el("input.input", { type: "search", placeholder: "Search, or type a new exercise…", autocomplete: "off" });
+    const list = el("div.picker-list");
+    const overlay = el("div.modal-overlay", { onclick: (e) => { if (e.target === overlay) done(null); } });
+    const norm = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const paint = () => {
+      clear(list);
+      const q = input.value.replace(/\s+/g, " ").trim();
+      const words = norm(q).split(" ").filter(Boolean);
+      const hits = all.filter((o) => { const hay = norm(o.name + " " + o.meta); return words.every((w) => hay.includes(w)); });
+      if (q && !all.some((o) => norm(o.name) === norm(q))) {
+        list.appendChild(el("button.picker-item.custom", { onclick: () => done({ id: customMovementId(q), name: q }) }, [
+          el("span", { text: `＋ Add “${q}”` }),
+          el("span.muted.tiny", { text: "custom exercise" }),
+        ]));
+      }
+      hits.slice(0, PICKER_LIMIT).forEach((o) => list.appendChild(el("button.picker-item", { onclick: () => done(o) }, [
+        el("span", { text: o.name }),
+        el("span.muted.tiny", { text: o.meta }),
+      ])));
+      if (hits.length > PICKER_LIMIT) list.appendChild(el("p.muted.tiny.picker-more", { text: `${hits.length - PICKER_LIMIT} more — keep typing to narrow it down` }));
+      if (!q && !hits.length) list.appendChild(el("p.muted.small", { text: "Type a name to add your own." }));
+    };
+    input.addEventListener("input", paint);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { const first = list.querySelector(".picker-item"); if (first) first.click(); }
+    });
+    overlay.appendChild(el("div.modal.picker", {}, [
+      el("p.modal-msg", { text: "Add an exercise to today" }),
+      input,
+      list,
+      el("div.modal-actions", {}, [el("button.btn.ghost", { text: "Cancel", onclick: () => done(null) })]),
+    ]));
+    document.body.appendChild(overlay);
+    paint();
+    input.focus();
+    function done(v) { overlay.remove(); resolve(v); }
+  });
+}
+
+async function addExerciseFlow(draft) {
+  const pick = await addExerciseDialog();
+  if (!pick || !pick.id) return;
+  const mv = getMovement(pick.id);
+  // A movement the program already uses brings its slot's terms with it — the
+  // range, effort, rest and injury flags were chosen for it on purpose.
+  const slot = mv ? allExercises().find((e) => e.movement === mv.slug) : null;
+  const exDef = {
+    id: "x" + Date.now().toString(36),
+    adhoc: true,
+    movement: pick.id,
+    name: mv ? mv.name : movementName(pick.id, pick.name),
+    target: slot ? `${slot.target} · added today` : "Added today",
+    sets: slot ? slot.sets : 3,
+    prescription: prescriptionFor(slot, mv),
+    rpe: slot ? slot.rpe : "8",
+    rest: slot ? slot.rest : "90s",
+    flags: slot ? (slot.flags || []) : [],
+    alternatives: [],
+  };
+  draft.extras = [...(draft.extras || []), exDef];
+  draft.entries.push(blankEntry(exDef));
+  draft.activeId = exDef.id;
+  store.saveDraft(draft);
+  toast(`Added ${exDef.name}`);
+  navigate("session");
+}
+
+async function removeExtra(draft, exDef, entry) {
+  if (store.loggedSets(entry.sets).length &&
+    !(await confirmDialog(`Remove ${exDef.name} from today? Its logged sets go with it.`, { okText: "Remove", danger: true }))) return;
+  draft.extras = (draft.extras || []).filter((x) => x.id !== exDef.id);
+  draft.entries = draft.entries.filter((e) => e.exerciseId !== exDef.id);
+  if (draft.activeId === exDef.id) draft.activeId = null;
+  store.saveDraft(draft);
+  navigate("session");
 }
 
 // "RPE 8" means nothing on its own to anyone who hasn't memorised the scale.
@@ -1231,7 +1427,7 @@ function warmItem(w) {
 }
 
 async function finishSession(draft, day) {
-  const logged = draft.entries.some((e) => e.sets.some((s) => isLogged(s) || s.done));
+  const logged = draft.entries.some((e) => e.skipped || e.sets.some((s) => isLogged(s) || s.done));
   if (!logged) {
     if (!(await confirmDialog("Nothing was logged yet. Save an empty session anyway?", { okText: "Save empty" }))) return;
   }
@@ -1245,7 +1441,9 @@ async function finishSession(draft, day) {
     entries: draft.entries.map((e) => {
       const movementId = e.variant || e.movementId;
       const mv = getMovement(movementId);
-      const prescription = prescriptionFor(findExercise(e.exerciseId), mv);
+      const prescription = e.adhoc && e.prescription && (!mv || e.prescription.measure === mv.measure)
+        ? e.prescription
+        : prescriptionFor(exDefFor(draft, e.exerciseId), mv);
       const sets = e.sets.filter(isLogged);
       applyInferredRoles(sets, prescription, mv);
       // Anything still implausible and unconfirmed is flagged rather than
@@ -1275,6 +1473,9 @@ async function finishSession(draft, day) {
         harderSide: harderSide(e),
         pain: e.pain,
         note: e.note,
+        adhoc: e.adhoc || undefined,
+        skipped: e.skipped || undefined,
+        skipReason: (e.skipped && e.skipReason) || undefined,
         sets,
       };
     }),
@@ -2041,18 +2242,25 @@ function sessionSummaryCard(s, withDelete) {
   const det = el("details");
   det.appendChild(el("summary.muted.small", { text: "details" }));
   (s.entries || []).forEach((e, entryIndex) => {
+    if (e.skipped && !(e.sets || []).length) {
+      det.appendChild(el("div.log-line.skipped", {}, [
+        el("span", { text: store.entryName(e) }),
+        el("span.muted.small", { text: "⤼ skipped" + (e.skipReason ? " — " + e.skipReason : "") }),
+      ]));
+      return;
+    }
     if (!e.sets || !e.sets.length) return;
     const mv = getMovement(e.movementId);
     const options = withDelete ? store.entryMovementOptions(e) : [];
     det.appendChild(el("div.log-line", { title: "↗ ramp-up · ↘ back-off · ✗ failed opener · @n RPE" }, [
       el("span", {}, [
-        el("span", { text: store.entryName(e) + (e.pain ? " ⚠︎" : "") + (harderSide(e) ? ` (${harderSide(e)} harder)` : "") }),
+        el("span", { text: (e.adhoc ? "＋ " : "") + store.entryName(e) + (e.pain ? " ⚠︎" : "") + (harderSide(e) ? ` (${harderSide(e)} harder)` : "") + (e.skipped ? " ⤼" : "") }),
         options.length ? el("button.link-btn.small", {
           text: " ✎", title: "Logged as the wrong exercise? Change it",
           onclick: () => changeEntryMovementFlow(s, entryIndex, e, options),
         }) : null,
       ]),
-      el("span.muted.small", { text: e.sets.map((x) => setText(mv, x) + (x.suspect ? " ⚠︎" : "")).join(", ") }),
+      el("span.muted.small", { text: e.sets.map((x) => setText(mv, x) + (x.suspect ? " ⚠︎" : "")).join(", ") + (e.skipped && e.skipReason ? ` · cut short — ${e.skipReason}` : "") }),
     ]));
   });
   if (s.metrics && WATCH_METRICS.some((m) => s.metrics[m.id] != null && s.metrics[m.id] !== "")) {

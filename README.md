@@ -53,6 +53,18 @@ to your home screen.
   Unilateral exercises get one more tap — **which side was the harder one** — so a
   side that keeps giving out first shows up in the coach report. Optional Apple
   Watch metrics (duration, HR, calories) at the end.
+- **Skip or add, on the floor** — the program is the plan, not a cage.
+  **⤼ skip** on any lift marks it skipped *on purpose* with a reason (one tap
+  on *Equipment taken*, *Out of time*, *Pain / injury*… or type your own); the
+  stack moves on, **↩ Undo skip** brings it back, and any sets already logged
+  still count. **＋ Add exercise** at the bottom of the session opens a
+  filterable list of every movement in the registry — or type a name to add
+  your own. A registry movement gets its normal suggestion and history (and,
+  if the program uses it somewhere, that slot's range, RPE, rest and flags); a
+  custom one is logged and keeps its own history under that name, but is never
+  auto-progressed. Both show up in the coach report: each skip with its reason,
+  and what you keep adding — a slot you keep skipping, or a lift you keep
+  adding, is a program change asking to be made.
 - **Loosen up** — a standalone 5–8 min mobility routine (right-side focus) you
   can pull up any day, especially rest days.
 - **Program** — browse the full A/B/C program with the reasoning behind every
