@@ -1,0 +1,219 @@
+// The injury list that replaced the fixed check-in sliders: the move of every
+// old score into it, the fade-and-archive cycle, flare-ups that come back with
+// their history, the "I tweaked something" origin, and what the engine and the
+// deload trigger read from it.
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { installBrowserGlobals, readFixture } from "./helpers.js";
+installBrowserGlobals();
+
+const store = await import("../js/store.js");
+const { ZONES, zoneById, injuryName, injuryPhrase, prefillScore, fadeDue, HOLD_AT, FADE_DAYS } = await import("../js/injuries.js");
+const { STARTING_INJURIES, allExercises, findExercise, FLAG_LABELS } = await import("../js/program.js");
+const { symptomGate } = await import("../js/engine.js");
+
+const DAY = 86400000;
+const fresh = () => store.importData(readFixture("sessions-v1.json"));
+const daysAgo = (n) => new Date(Date.now() - n * DAY).toISOString();
+const logScores = (scores, date) =>
+  store.addSession({ date, dayId: "A", dayName: "Day A", symptoms: { energy: 7, sleep: 7 }, injuries: scores, metrics: {}, notes: "", entries: [] });
+
+// ---- The zones ----------------------------------------------------------------
+
+test("about fifteen plain-language zones, each gating only flags the program uses", () => {
+  assert.ok(ZONES.length >= 13 && ZONES.length <= 17);
+  const flags = new Set(Object.keys(FLAG_LABELS));
+  for (const z of ZONES) {
+    for (const f of z.flags) assert.ok(flags.has(f), `${z.id} gates unknown flag ${f}`);
+    assert.ok(z.views.length, `${z.id} is on the outline`);
+  }
+  assert.equal(zoneById("lower-back").flags[0], "lowback");
+  assert.equal(injuryName({ zone: "lower-back", side: "left" }), "Lower back, left");
+  assert.equal(injuryPhrase({ zone: "knee", side: "right" }), "right knee");
+  assert.equal(injuryName({ zone: "neck", side: null }), "Neck");
+});
+
+test("the lifts that load the lower back carry the flag", () => {
+  for (const id of ["a1", "b1", "b7", "c3", "c4"]) {
+    assert.ok(findExercise(id).flags.includes("lowback"), `${findExercise(id).name} should be lowback-flagged`);
+  }
+  assert.ok(!findExercise("a3").flags.includes("lowback"), "the chest-supported row spares the back");
+  assert.ok(allExercises().filter((e) => e.flags.includes("lowback")).length >= 5);
+});
+
+// ---- Migration ----------------------------------------------------------------
+
+test("every old slider score moves to its injury, and energy and sleep stay", () => {
+  fresh();
+  const [s1, s2, s3] = store.getSessions().slice().reverse();
+  assert.deepEqual(s1.injuries, { "knee-right": 0, "tightness-right": 2, "shoulder-right": 1, neck: 0 });
+  assert.deepEqual(s1.symptoms, { energy: 7, sleep: 7 });
+  assert.equal(s3.injuries["tightness-right"], 4);
+  assert.deepEqual(store.injuryHistory("tightness-right").map((h) => h.score), [2, 3, 4]);
+  assert.deepEqual(store.injuryHistory("knee-right").map((h) => h.score), [0, 1, 1]);
+  assert.equal(s2.symptoms.knee, undefined, "the old key is gone, not duplicated");
+});
+
+test("the starting list: knee and shoulder chronic, the left QL flared, history-dated", () => {
+  fresh();
+  const list = store.getInjuries();
+  assert.deepEqual(list.map((i) => i.id), STARTING_INJURIES.map((i) => i.id));
+  assert.equal(store.getInjury("knee-right").chronic, true);
+  assert.equal(store.getInjury("shoulder-right").chronic, true);
+  assert.equal(store.getInjury("tightness-right").chronic, false);
+  assert.equal(store.getInjury("wrist-left").chronic, false);
+  const ql = store.getInjury("lowback-left");
+  assert.equal(injuryName(ql), "Lower back, left");
+  assert.equal(ql.note, "QL");
+  assert.ok(ql.initial >= HOLD_AT.acute, "still flared: it holds the lumbar lifts until rated lower");
+  assert.equal(store.getInjury("knee-right").started.date, "2026-08-19T17:00:00.000Z");
+  assert.deepEqual(store.getInjury("tightness-right").flags, ["leglength", "hamstring"], "keeps the old gate's reach");
+  assert.ok(!("legacy" in store.getInjury("knee-right")));
+});
+
+test("migration runs once: a v7 blob keeps the list it has", () => {
+  fresh();
+  store.archiveInjury("neck");
+  const again = store.importData(JSON.parse(store.exportData()));
+  assert.ok(again.injuries.find((i) => i.id === "neck").archivedAt, "not re-seeded over the top");
+  assert.equal(again.injuries.length, STARTING_INJURIES.length);
+});
+
+test("a workout in progress across the update keeps its check-in", () => {
+  fresh();
+  store.saveDraft({ dayId: "A", dayName: "Day A", symptomsDone: true, symptoms: { knee: 5, wrist: 2, energy: 6 }, entries: [] });
+  const d = store.loadDraft();
+  assert.deepEqual(d.injuries, { "knee-right": 5, "wrist-left": 2 });
+  assert.deepEqual(d.symptoms, { energy: 6 });
+  store.clearDraft();
+});
+
+// ---- Check-in defaults ----------------------------------------------------------
+
+test("chronic pre-fills at its usual level; acute where it was last; new at its first rating", () => {
+  const hist = (...xs) => xs.map((score, i) => ({ date: daysAgo(xs.length - i), score }));
+  assert.equal(prefillScore({ chronic: true }, hist(1, 1, 1, 6, 1, 1)), 1, "one bad day doesn't move the baseline");
+  assert.equal(prefillScore({ chronic: false }, hist(5, 4, 3)), 3);
+  assert.equal(prefillScore({ chronic: false, initial: 4 }, []), 4);
+  fresh();
+  const d = store.checkinDefaults();
+  assert.equal(d["knee-right"], 1);
+  assert.equal(d["tightness-right"], 4);
+  assert.equal(d["lowback-left"], 4);
+});
+
+// ---- Fade, keep, archive, flare --------------------------------------------------
+
+test("two weeks at 0–1 asks about an acute injury, never a chronic one", () => {
+  const inj = { chronic: false };
+  const quiet = [{ date: daysAgo(16), score: 1 }, { date: daysAgo(9), score: 0 }, { date: daysAgo(2), score: 1 }];
+  assert.equal(fadeDue(inj, quiet), true);
+  assert.equal(fadeDue({ chronic: true }, quiet), false);
+  assert.equal(fadeDue(inj, quiet.slice(1)), false, `needs ${FADE_DAYS} days of quiet`);
+  assert.equal(fadeDue(inj, [...quiet, { date: daysAgo(1), score: 3 }]), false);
+  assert.equal(fadeDue(inj, [{ date: daysAgo(20), score: 4 }, ...quiet.slice(1)]), false, "the clock starts after the last bad day");
+  assert.equal(fadeDue({ ...inj, keptAt: daysAgo(3) }, quiet), false, "\"still bothering me\" restarts it");
+});
+
+test("the store asks, archives on 'healed', and the history survives", () => {
+  fresh();
+  logScores({ "wrist-left": 1, "knee-right": 1 }, daysAgo(17));
+  logScores({ "wrist-left": 0, "knee-right": 0 }, daysAgo(10));
+  logScores({ "wrist-left": 1, "knee-right": 1 }, daysAgo(3));
+  const due = store.injuriesToFade().map((i) => i.id);
+  assert.ok(due.includes("wrist-left"));
+  assert.ok(!due.includes("knee-right"), "chronic never fades");
+
+  store.keepInjury("wrist-left");
+  assert.ok(!store.injuriesToFade().some((i) => i.id === "wrist-left"));
+
+  store.archiveInjury("wrist-left");
+  assert.ok(!store.getInjuries().some((i) => i.id === "wrist-left"));
+  assert.ok(!("wrist-left" in store.checkinDefaults()), "off the check-in");
+  assert.equal(store.injuryHistory("wrist-left").length, 3, "history kept");
+  assert.equal(store.archivedMatch("wrist", "left").id, "wrist-left");
+});
+
+test("a flare-up brings the archived injury back with its history", () => {
+  fresh();
+  const before = store.injuryHistory("wrist-left").length;
+  store.archiveInjury("wrist-left");
+  const back = store.reviveInjury("wrist-left", { score: 5, name: "Hammer Curl", movementId: "hammer-curl" });
+  assert.equal(back.archivedAt, null);
+  assert.equal(back.initial, 5);
+  assert.equal(back.log.at(-1).event, "flare");
+  assert.equal(back.log.at(-1).name, "Hammer Curl");
+  logScores({ "wrist-left": 5 }, daysAgo(0));
+  assert.equal(store.injuryHistory("wrist-left").length, before + 1, "one continuous history");
+  assert.match(store.coachReport(), /\*\*Wrist \/ hand, left\*\*.*flared back 1×/);
+});
+
+// ---- Adding, tweaking ------------------------------------------------------------
+
+test("'I tweaked something' records the lift and the day it started", () => {
+  fresh();
+  const inj = store.addInjury({
+    zone: "lower-back", side: "right", note: "", score: 6,
+    started: { date: "2026-12-04T18:00:00.000Z", exerciseId: "b1", movementId: "barbell-deadlift", name: "Barbell Deadlift" },
+  });
+  assert.equal(inj.started.name, "Barbell Deadlift");
+  assert.equal(inj.started.date, "2026-12-04T18:00:00.000Z");
+  assert.equal(inj.log[0].event, "tweaked");
+  assert.equal(store.checkinDefaults()[inj.id], 6);
+  assert.match(store.coachReport(), /\*\*Lower back, right\*\*: no scores yet — acute, holds at 3\+; tweaked on Barbell Deadlift 2026-12-04/);
+  assert.throws(() => store.addInjury({ zone: "spleen" }));
+});
+
+test("only a mistake can be deleted; anything scored is archived instead", () => {
+  fresh();
+  const oops = store.addInjury({ zone: "calf", side: "left", score: 2 });
+  assert.equal(store.deleteInjury(oops.id), true);
+  assert.equal(store.getInjury(oops.id), null);
+  assert.equal(store.deleteInjury("knee-right"), false);
+  assert.ok(store.getInjury("knee-right"));
+});
+
+test("switching an injury chronic is logged and changes its hold line", () => {
+  fresh();
+  store.updateInjury("tightness-right", { chronic: true, note: "  leg length  " });
+  const inj = store.getInjury("tightness-right");
+  assert.equal(inj.note, "leg length");
+  assert.equal(inj.log.at(-1).event, "chronic");
+  const c = store.checkinFor({ injuries: { "tightness-right": 3 } });
+  assert.equal(symptomGate(["hamstring"], c), null, "chronic holds at 4, not 3");
+});
+
+// ---- What the engine and the deload read -------------------------------------------
+
+test("the check-in reaches the engine: the flared QL holds the deadlift, not the bench", () => {
+  fresh();
+  const c = store.checkinFor({ symptoms: { energy: 7, sleep: 7 }, injuries: { "lowback-left": 4, "knee-right": 1 } });
+  assert.equal(c.energy, 7);
+  const g = symptomGate(findExercise("b1").flags, c);
+  assert.equal(g.injury, "lowback-left");
+  assert.equal(g.label, "left lower back");
+  assert.equal(symptomGate(findExercise("a2").flags, c), null);
+  const sugg = store.suggestion("barbell-deadlift", findExercise("b1").prescription, { symptoms: c, flags: findExercise("b1").flags });
+  assert.equal(sugg.guard, "symptom");
+});
+
+test("the deload trigger reads big-joint injuries, not the wrist or neck", () => {
+  fresh();
+  // This week: a wrecked wrist and neck, big joints fine → no symptom deload.
+  logScores({ "wrist-left": 9, neck: 9, "knee-right": 1, "shoulder-right": 1 }, daysAgo(0));
+  assert.ok(store.deloadStatus().symptomLoad <= 1.5);
+  logScores({ "lowback-left": 9, "tightness-right": 8 }, daysAgo(0));
+  assert.ok(store.deloadStatus().symptomLoad >= 4.5);
+});
+
+test("the coach report lists injuries, chronic or acute, and the healed ones", () => {
+  fresh();
+  store.archiveInjury("neck");
+  const r = store.coachReport();
+  assert.match(r, /## Injuries & recovery/);
+  assert.match(r, /\*\*Knee, right\*\* \(Meniscus[^)]*\): latest 1\/10, avg 0\.7 over 3 check-ins, last few 0 → 1 → 1 — chronic, holds at 4\+/);
+  assert.match(r, /\*\*Lower back, left\*\* \(QL\): no scores yet — acute/);
+  assert.match(r, /✓ Healed \(archived \d{4}-\d{2}-\d{2}\): Neck/);
+  assert.doesNotMatch(r, /undefined/);
+});

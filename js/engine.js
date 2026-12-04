@@ -36,6 +36,7 @@ import { rampLadder } from "./plates.js";
 import { setAmount, setLoad, isLogged, measureInfo, estimate1RM } from "./measures.js";
 import { workingSets, rampSets, failedSets, topWorkingLoad } from "./sets.js";
 import { workingEffort, effortVerdict, effortLabel, targetRir } from "./effort.js";
+import { holdAt } from "./injuries.js";
 
 // ---- Increments -------------------------------------------------------------
 // The smallest step this movement can actually take at Blue Ash. A dumbbell rack
@@ -218,29 +219,30 @@ export function stallState(summaries = [], movement = null) {
 
 // ---- Symptom gating ---------------------------------------------------------
 // An exercise's `flags` say which body parts it leans on; the check-in says how
-// those parts feel today. Over threshold, the lift holds its load — a flare day
-// is for keeping the pattern, not for a PR. `entry.pain` is the sharper signal
-// and is read first (it was stored and never read at all before this).
-export const SYMPTOM_GATES = {
-  knee: { symptom: "knee", at: 4, label: "right knee" },
-  shoulder: { symptom: "shoulder", at: 4, label: "right shoulder" },
-  neck: { symptom: "neck", at: 5, label: "neck" },
-  leglength: { symptom: "tightness", at: 5, label: "right-side tightness" },
-  hamstring: { symptom: "tightness", at: 5, label: "right-side tightness" },
-  wrist: { symptom: "wrist", at: 4, label: "left wrist" },
-};
+// today's injuries feel. An injury at or over its hold line, on a lift whose
+// flags it shares, holds the load — a flare day is for keeping the pattern, not
+// for a PR. `entry.pain` is the sharper signal and is read first.
+//
+// `symptoms` is the check-in as the store hands it over:
+//   { energy, sleep, injuries: [{ id, label, flags, score, chronic }] }
+// Chronic injuries hold at 4 ("angry"), acute ones at 3 (injuries.js HOLD_AT).
+// When several apply, the one furthest over its line speaks.
 export const TANK_FLOOR = 3; // energy or sleep at or below this → hold the load
 
 export function symptomGate(flags = [], symptoms = null) {
   if (!symptoms) return null;
-  for (const flag of flags) {
-    const gate = SYMPTOM_GATES[flag];
-    if (!gate) continue;
-    const score = Number(symptoms[gate.symptom]);
-    if (Number.isFinite(score) && score >= gate.at) {
-      return { ...gate, score };
+  const on = new Set(flags || []);
+  let worst = null;
+  for (const inj of symptoms.injuries || []) {
+    const score = Number(inj.score);
+    if (!Number.isFinite(score)) continue;
+    const at = holdAt(inj);
+    if (score < at || !(inj.flags || []).some((f) => on.has(f))) continue;
+    if (!worst || score - at > worst.score - worst.at) {
+      worst = { symptom: inj.id, injury: inj.id, at, score, label: inj.label || "injury", chronic: !!inj.chronic };
     }
   }
+  if (worst) return worst;
   for (const id of ["energy", "sleep"]) {
     const score = Number(symptoms[id]);
     if (Number.isFinite(score) && score <= TANK_FLOOR) {

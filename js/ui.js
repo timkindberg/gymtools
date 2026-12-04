@@ -156,7 +156,7 @@ export function severityBar(value, invert = false) {
   return wrap;
 }
 
-function svgEl(name, attrs = {}, text) {
+export function svgEl(name, attrs = {}, text) {
   const n = document.createElementNS("http://www.w3.org/2000/svg", name);
   for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
   if (text != null) n.textContent = text;

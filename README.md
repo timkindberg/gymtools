@@ -26,8 +26,15 @@ to your home screen.
   rather than resetting to the home screen. Routes older than 12h go stale, an
   in-progress workout never does, and Settings / the coach report aren't
   restored.
-- **Guided sessions** — a quick symptom check-in first (right knee, right-side
-  tightness, shoulder, neck/headache, energy, sleep). If something's flaring, the app warns you
+- **Guided sessions** — a quick check-in first: your **active injuries**, each
+  with today's 0–10, then energy and sleep. Add one by tapping where it hurts
+  on a front/back body outline (plain-language zones, then left/right, plus an
+  optional note like "QL"), or with **🩹 tweaked** on the exercise where it
+  happened. **Chronic** injuries (knee, shoulder) start each check-in at their
+  usual level, never fade, and only hold load once they're angry (4+). Others
+  hold at 3+, and after two weeks at 0–1 the check-in asks whether they've
+  healed. Archived ones keep their history and come back if they flare. If
+  something's flaring, the app warns you, names the lifts holding their load,
   and points to the safer swaps. Then it's **one lift at a time**: the session is
   a focus stack, so everything but the exercise you're on collapses to a line
   (name, what it asks for, a dot per set), with a progress bar and a **Next lift**
@@ -81,7 +88,7 @@ to your home screen.
   what's stalled, recent records, and balance by movement pattern. **Lifts** is
   every exercise at once — sparkline, current estimated 1RM and change, stalled
   badge, sortable by recency, gain, or stuck — each row expanding to the full
-  chart with deloads marked. **Body** holds bodyweight, symptom trend lines, the
+  chart with deloads marked. **Body** holds bodyweight, a trend line per injury (healed ones too), the
   **migraine-threshold** insight (training load on days that triggered a
   migraine vs. days that didn't) and cardio/HR. **Log** is every session, by
   month.
@@ -196,6 +203,7 @@ The data model underneath it:
 | [`js/measures.js`](js/measures.js) | what the second column counts (reps / seconds / yards), structured prescriptions, the estimated-1RM guard, and the entry-time sanity checks. |
 | [`js/sets.js`](js/sets.js) | set roles — ramp-up, working, back-off — inferred as you log and overridable with a tap. Load suggestions read working sets only. |
 | [`js/effort.js`](js/effort.js) | RPE / reps in reserve, plus which side gave out first on unilateral work. One tap each on the last working set, asked as "reps left in the tank" and stored on the RPE scale the program prescribes in. Optional everywhere: no RPE falls back to the reps-only behaviour. |
+| [`js/injuries.js`](js/injuries.js) | the injury model — ~15 plain-language body zones and the exercise flags each one gates, chronic vs acute hold lines (4 vs 3), what each check-in slider starts at, and when a quiet injury gets asked whether it's healed. Pure; the records live in the store. |
 | [`js/engine.js`](js/engine.js) | the progression engine — what to lift next, and why. Percentage-based increments rounded to what the gym actually has, RPE gating, pain and symptom guard rails, stall detection and deloads, its own comparator for timed, bodyweight and carry work, the warm-up ramp, the cross-implement seed for a lift with no history, and the sentence stating what topping the rep range earns. |
 | [`js/plates.js`](js/plates.js) | what goes on the bar, and in what order. A ramp isn't a set of percentages, it's a sequence of loads you have to build: every step above the first is a prefix of the working set's stack, so plates go on and stay on. Where one bridge step has to come back off, the ramp says so. |
 | [`js/store.js`](js/store.js) | persistence, versioned migrations, movement history, the progress analytics (the chain-linked strength index, personal records, weekly training load, per-lift trends), the coach report, and the review's corrections coming back in. |

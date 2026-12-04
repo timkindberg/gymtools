@@ -5,6 +5,47 @@ thread. Newest entries at the top. When you change `js/program.js`, add an entry
 
 ---
 
+## 2026-12-04 — Injuries become a list; the left QL gets a flag
+
+The fixed check-in sliders (right knee, right-side tightness, right shoulder,
+left wrist/forearm, neck) froze the body at the injuries he had on day one. A
+left QL strain, still flared, had nowhere to go, and a healed injury would
+have kept asking for a score forever.
+
+- **The check-in is a list of active injuries**, each scored 0–10 on the day,
+  then energy and sleep as before. Add one by tapping a front/back body outline
+  (15 plain-language zones, `js/injuries.js` `ZONES`), then left/right, with an
+  optional note ("QL").
+- **🩹 tweaked** on every exercise card: the same picker, and the lift plus the
+  date become the injury's start. The lift also gets a pain flag, so it holds
+  next session.
+- **Chronic vs acute.** Chronic (knee, shoulder) never fades, pre-fills at its
+  usual level (median of the last six check-ins), and holds load at **4+**,
+  the old gates' line. Acute pre-fills at its last score and holds at **3+**.
+  That is stricter than before for the tightness tracker and the neck (both
+  were 5) and the wrist (was 4). Switch one to chronic if that's too
+  twitchy.
+- **Fade.** An acute injury at 0–1 for 14 days gets "Still bothering you?" on
+  the check-in. "No, healed" archives it. "Yes, keep it" restarts the clock.
+  Archived injuries keep their history, and picking the same spot again (or
+  tapping it under "Back again?") brings the old record back as a flare-up.
+- **New `lowback` flag** on the box squat, deadlift, suitcase carry,
+  single-arm DB row and single-leg RDL. The chest-supported row is left off on
+  purpose, because the pad is what spares the back.
+- **Migration (data v7):** every old slider score moved to its injury
+  (`STARTING_INJURIES` in `program.js`). Each injury is dated from its first
+  scored session. Knee and shoulder start chronic. Tightness keeps the old
+  gate's leg-length + hamstring flags. The left QL is added at 4, so it holds
+  the lumbar lifts until he rates it lower.
+- **Deload trigger** is the mean of "big" zone scores (knee, hip, shoulder,
+  back, thighs, glutes) across the week. On the migrated history that is
+  exactly the old knee/tightness/shoulder mean.
+
+Reviewer guidance: the coach report's **Injuries & recovery** section lists
+each injury with its latest score, average, recent trend, chronic/acute,
+where it started (and on which lift, if tweaked), and how often it has flared
+back. Recently healed ones are listed too.
+
 ## 2026-11-29 — Rebuild ramps instead of grinding back up
 
 Tim's read on his injury: he'd been pushing his max as hard as possible week
