@@ -28,8 +28,8 @@ to your home screen.
   restored.
 - **Guided sessions** — a quick check-in first: your **active injuries**, each
   with today's 0–10, then energy and sleep. Add one by tapping where it hurts
-  on a front/back body outline (plain-language zones, then left/right, plus an
-  optional note like "QL"), or with **🩹 tweaked** on the exercise where it
+  on a front/back body outline (plain-language zones; tap more than one spot
+  when they hurt together, like the QL and the glute; optional note like "QL"), or with **🩹 tweaked** on the exercise where it
   happened. **Chronic** injuries (knee, shoulder) start each check-in at their
   usual level, never fade, and only hold load once they're angry (4+). Others
   hold at 3+, and after two weeks at 0–1 the check-in asks whether they've

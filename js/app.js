@@ -17,7 +17,7 @@ import {
   HARDER_SIDES, SIDE_LABELS, harderSide, harderSideLabel, recordHarderSide,
 } from "./effort.js";
 import { progressionTerms } from "./engine.js";
-import { zoneById, injuryName, holdAt, SIDES, FADE_DAYS } from "./injuries.js";
+import { zoneById, injuryName, injuryAreas, areaKey, holdAt, FADE_DAYS } from "./injuries.js";
 import { stackText, plateStack, stackDelta } from "./plates.js";
 import * as store from "./store.js";
 import * as sync from "./sync.js";
@@ -540,11 +540,11 @@ function injuryEditor(inj, draft) {
 function saveInjuryPick(picked, started = null) {
   if (picked.reviveId) {
     return store.reviveInjury(picked.reviveId, {
-      score: picked.score, note: picked.note, chronic: picked.chronic,
+      score: picked.score, note: picked.note, chronic: picked.chronic, areas: picked.areas,
       ...(started || {}),
     });
   }
-  return store.addInjury({ zone: picked.zone, side: picked.side, note: picked.note, chronic: picked.chronic, score: picked.score, started });
+  return store.addInjury({ areas: picked.areas, note: picked.note, chronic: picked.chronic, score: picked.score, started });
 }
 
 // "I tweaked something" — same picker, and the lift it happened on is where
@@ -596,6 +596,29 @@ const FIGURE = {
   },
 };
 
+// Every spot an area lights up on the outline: "both" lights both halves.
+function spotKeys(areas) {
+  const keys = new Set();
+  for (const a of areas) {
+    if (a.side === "both") { keys.add(`${a.zone}:left`); keys.add(`${a.zone}:right`); }
+    else keys.add(areaKey(a));
+  }
+  return keys;
+}
+
+// Tap a spot: add that area, or take it away if it's already picked. Tapping
+// the other side of a picked zone makes it "both"; tapping one half of a
+// "both" leaves the other half.
+function toggleArea(areas, zone, side) {
+  const i = areas.findIndex((a) => a.zone === zone);
+  if (i < 0) return [...areas, { zone, side }];
+  const cur = areas[i];
+  const rest = areas.filter((_, j) => j !== i);
+  if (!side || cur.side === side) return rest;
+  if (cur.side === "both") return [...rest.slice(0, i), { zone, side: side === "left" ? "right" : "left" }, ...rest.slice(i)];
+  return [...rest.slice(0, i), { zone, side: "both" }, ...rest.slice(i)];
+}
+
 function bodyFigure(view, selected, activeSpots, onPick) {
   const svg = svgEl("svg", { viewBox: "0 0 200 360", class: "body-figure", role: "group", "aria-label": `Body, ${view}` });
   // The outline: head, torso, and limbs as thick round strokes.
@@ -611,10 +634,11 @@ function bodyFigure(view, selected, activeSpots, onPick) {
 
   const spot = (zone, [cx, cy, r], side) => {
     const key = `${zone}:${side || ""}`;
-    const cls = "body-zone" + (selected === key ? " sel" : "") + (activeSpots.has(key) ? " has" : "");
+    const on = selected.has(key);
+    const cls = "body-zone" + (on ? " sel" : "") + (activeSpots.has(key) ? " has" : "");
     const z = zoneById(zone);
     const c = svgEl("circle", { cx, cy, r, class: cls, role: "button", tabindex: 0,
-      "aria-label": `${z.label}${side ? ", " + side : ""}` });
+      "aria-pressed": String(on), "aria-label": `${z.label}${side ? ", " + side : ""}` });
     c.addEventListener("click", () => onPick(zone, side));
     c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(zone, side); } });
     svg.appendChild(c);
@@ -628,64 +652,60 @@ function bodyFigure(view, selected, activeSpots, onPick) {
   return svg;
 }
 
-// Resolves to { zone, side, note, chronic, score, reviveId? } or null.
+// Resolves to { areas: [{ zone, side }], note, chronic, score, reviveId? } or
+// null. One injury can cover several areas (the QL and the glute together):
+// tap each spot that hurts, on either view; tap again to take one away.
 function injuryPicker({ title }) {
   return new Promise((resolve) => {
-    const st = { view: "back", zone: null, side: null, note: "", chronic: false, score: 3, reviveId: null };
+    const st = { view: "back", areas: [], note: "", chronic: false, score: 3, reviveId: null };
     const active = store.getInjuries();
-    const activeSpots = new Set(active.map((i) => `${i.zone}:${i.side || ""}`));
+    const activeSpots = spotKeys(active.flatMap(injuryAreas));
     const archived = store.archivedInjuries();
     const overlay = el("div.modal-overlay", { onclick: (e) => { if (e.target === overlay) done(null); } });
     const box = el("div.modal.injury-picker");
     overlay.appendChild(box);
     document.body.appendChild(overlay);
 
+    const setAreas = (areas) => {
+      st.areas = areas;
+      const match = areas.length ? store.archivedMatch(areas) : null;
+      st.reviveId = match ? match.id : null;
+      if (match) st.chronic = !!match.chronic;
+      draw();
+    };
+
     const draw = () => {
       clear(box);
       box.appendChild(el("p.modal-msg", { text: title }));
 
-      if (archived.length && !st.zone) {
+      if (archived.length && !st.areas.length) {
         box.appendChild(el("p.muted.tiny", { text: "Back again?" }));
         box.appendChild(el("div.reason-chips", {}, archived.slice(0, 6).map((inj) => el("button.chip-btn", {
           text: injuryName(inj) + (inj.note ? ` · ${inj.note}` : ""),
-          onclick: () => { Object.assign(st, { zone: inj.zone, side: inj.side, note: "", chronic: !!inj.chronic, reviveId: inj.id }); draw(); },
+          onclick: () => { setAreas(injuryAreas(inj).map((a) => ({ ...a }))); st.reviveId = inj.id; st.chronic = !!inj.chronic; draw(); },
         }))));
       }
 
       box.appendChild(el("div.seg.picker-seg", {}, ["front", "back"].map((v) => el("button.seg-btn" + (st.view === v ? ".active" : ""), {
         text: v === "front" ? "Front" : "Back", onclick: () => { st.view = v; draw(); },
       }))));
-      const selKey = st.zone ? `${st.zone}:${st.side === "both" ? "" : st.side || ""}` : null;
-      box.appendChild(bodyFigure(st.view, selKey, activeSpots, (zone, side) => {
-        const z = zoneById(zone);
-        st.zone = zone;
-        st.side = z.sided === false ? null : side;
-        const match = store.archivedMatch(st.zone, st.side);
-        st.reviveId = match ? match.id : null;
-        if (match) st.chronic = !!match.chronic;
-        draw();
-      }));
+      box.appendChild(bodyFigure(st.view, spotKeys(st.areas), activeSpots, (zone, side) => setAreas(toggleArea(st.areas, zone, side))));
 
-      if (!st.zone) {
-        box.appendChild(el("p.muted.small.center", { text: "Tap where it hurts." }));
+      if (!st.areas.length) {
+        box.appendChild(el("p.muted.small.center", { text: "Tap where it hurts — tap more than one spot if they hurt together." }));
       } else {
-        const z = zoneById(st.zone);
-        box.appendChild(el("p.picker-pick", { text: injuryName({ zone: st.zone, side: st.side }) }));
-        if (z.sided !== false) {
-          box.appendChild(el("div.reason-chips", {}, SIDES.map((s) => el("button.chip-btn" + (st.side === s.id ? ".on" : ""), {
-            text: s.label, "aria-pressed": String(st.side === s.id),
-            onclick: () => {
-              st.side = s.id;
-              const match = store.archivedMatch(st.zone, st.side);
-              st.reviveId = match ? match.id : null;
-              draw();
-            },
-          }))));
-        }
-        const already = active.find((i) => i.zone === st.zone && (i.side || null) === (st.side || null));
+        // The picked areas, each removable — the outline is small, this is the
+        // part you can read.
+        box.appendChild(el("div.reason-chips.picked-areas", {}, st.areas.map((a, i) => el("button.chip-btn.on", {
+          text: `${injuryName({ areas: [a] })} ✕`, "aria-label": `Remove ${injuryName({ areas: [a] })}`,
+          onclick: () => setAreas(st.areas.filter((_, j) => j !== i)),
+        }))));
+        if (st.areas.length === 1) box.appendChild(el("p.muted.tiny.center", { text: "Hurts somewhere else too? Tap that spot as well." }));
+        const keys = new Set(st.areas.map(areaKey));
+        const already = active.find((i) => injuryAreas(i).some((a) => keys.has(areaKey(a))));
         if (already) box.appendChild(el("p.tiny.warn-text", { text: `${injuryName(already)} is already on your list — this adds a second one. Cancel and use its slider instead?` }));
         const revive = st.reviveId && store.getInjury(st.reviveId);
-        if (revive) box.appendChild(el("p.tiny.muted", { text: `You had this before (archived ${fmtDate(revive.archivedAt)}). Saving brings it back with its history.` }));
+        if (revive) box.appendChild(el("p.tiny.muted", { text: `You had ${injuryName(revive)} before (archived ${fmtDate(revive.archivedAt)}). Saving brings it back with its history.` }));
         box.appendChild(el("div.modal-field", {}, [el("input.input", {
           type: "text", maxlength: 80, value: st.note,
           placeholder: revive && revive.note ? revive.note : "Note (optional) — e.g. QL, meniscus",
@@ -699,36 +719,15 @@ function injuryPicker({ title }) {
         ]));
       }
 
-      const sidePicked = st.zone && (zoneById(st.zone).sided === false || st.side);
       box.appendChild(el("div.modal-actions", {}, [
         el("button.btn.ghost", { text: "Cancel", onclick: () => done(null) }),
-        el("button.btn.primary", { text: st.reviveId ? "Bring it back" : "Add", disabled: !sidePicked,
-          onclick: () => done({ zone: st.zone, side: st.side, note: st.note, chronic: st.chronic, score: st.score, reviveId: st.reviveId }) }),
+        el("button.btn.primary", { text: st.reviveId ? "Bring it back" : "Add", disabled: !st.areas.length,
+          onclick: () => done({ areas: st.areas, note: st.note, chronic: st.chronic, score: st.score, reviveId: st.reviveId }) }),
       ]));
     };
     draw();
     function done(v) { overlay.remove(); resolve(v); }
   });
-}
-
-function watchMetricsCard(draft) {
-  draft.metrics = draft.metrics || {};
-  const card = el("details.card.collapsible");
-  card.appendChild(el("summary", { text: "⌚ Apple Watch numbers (optional)" }));
-  const grid = el("div.metrics-grid");
-  WATCH_METRICS.forEach((m) => {
-    grid.appendChild(el("label.metric-field", {}, [
-      el("span.field-label", { text: `${m.label} (${m.unit})` }),
-      el("input.input", {
-        type: "number", inputmode: "numeric", placeholder: m.placeholder,
-        value: draft.metrics[m.id] ?? "",
-        oninput: (e) => { draft.metrics[m.id] = e.target.value === "" ? null : Number(e.target.value); store.saveDraft(draft); },
-      }),
-    ]));
-  });
-  card.appendChild(grid);
-  card.appendChild(el("p.muted.tiny", { text: "Glance at your Watch after the session and punch these in — they'll chart over time on the Progress tab." }));
-  return card;
 }
 
 // What to do about each injury that's over its hold line today, and which of
@@ -752,7 +751,9 @@ function symptomAlerts(checkin, exercises = []) {
   for (const inj of (checkin && checkin.injuries) || []) {
     if (inj.score < inj.holdAt) continue;
     const rec = store.getInjury(inj.id);
-    const advice = (rec && ZONE_ADVICE[rec.zone]) || "flag ⚠︎ pain on any lift that aggravates it.";
+    // Several areas, several kinds of advice — each said once.
+    const tips = [...new Set(injuryAreas(rec).map((a) => ZONE_ADVICE[a.zone]).filter(Boolean))];
+    const advice = tips.length ? tips.join(" Also: ") : "flag ⚠︎ pain on any lift that aggravates it.";
     const held = exercises.filter((e) => (e.flags || []).some((f) => inj.flags.includes(f))).map((e) => e.name);
     const name = inj.name.replace(/^./, (c) => c.toUpperCase());
     out.push(`${name} is at ${inj.score}/10 — ${advice}` +

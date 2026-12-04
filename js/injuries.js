@@ -64,32 +64,82 @@ export const FADE_DAYS = 14;
 export const FADE_MAX = 1;
 const DAY_MS = 86400000;
 
-// "Lower back, left" — how the list names it.
-export function injuryName(inj) {
-  if (!inj) return "Injury";
-  const z = zoneById(inj.zone);
-  const base = z ? z.label : (inj.zone || "Injury");
-  if (inj.side === "left" || inj.side === "right") return `${base}, ${inj.side}`;
-  if (inj.side === "both") return `${base}, both`;
+// One injury can cover several body areas — the QL and the glute that hurt
+// together, the neck and the shoulder blade. Each area is a zone plus a side.
+// `zone`/`side` on the record mirror the first area, so a record written
+// before areas existed (or the seed list) reads as one area.
+export function injuryAreas(inj) {
+  if (!inj) return [];
+  if (Array.isArray(inj.areas) && inj.areas.length) return inj.areas;
+  return inj.zone ? [{ zone: inj.zone, side: inj.side || null }] : [];
+}
+
+// Clean a picked list: known zones only, unsided zones carry no side, and a
+// zone picked on both sides becomes one area on "both".
+export function normalizeAreas(areas = []) {
+  const out = [];
+  for (const a of areas) {
+    const z = a && zoneById(a.zone);
+    if (!z) continue;
+    const side = z.sided === false ? null : (a.side || null);
+    const same = out.find((o) => o.zone === a.zone);
+    if (same) {
+      if (same.side !== side && z.sided !== false) same.side = "both";
+      continue;
+    }
+    out.push({ zone: a.zone, side });
+  }
+  return out;
+}
+
+export const areaKey = (a) => `${a.zone}:${a.side || ""}`;
+
+function areaName(a) {
+  const z = zoneById(a.zone);
+  const base = z ? z.label : (a.zone || "Injury");
+  if (a.side === "left" || a.side === "right") return `${base}, ${a.side}`;
+  if (a.side === "both") return `${base}, both`;
   return base;
 }
 
-// "left lower back" — how a sentence names it ("Your left lower back is at 4/10").
-export function injuryPhrase(inj) {
-  if (!inj) return "injury";
-  const z = zoneById(inj.zone);
-  const base = (z ? z.label : (inj.zone || "injury")).toLowerCase();
-  if (inj.side === "left" || inj.side === "right") return `${inj.side} ${base}`;
-  if (inj.side === "both") return `${base} (both sides)`;
+function areaPhrase(a) {
+  const z = zoneById(a.zone);
+  const base = (z ? z.label : (a.zone || "injury")).toLowerCase();
+  if (a.side === "left" || a.side === "right") return `${a.side} ${base}`;
+  if (a.side === "both") return `${base} (both sides)`;
   return base;
+}
+
+// "Lower back, left" — how the list names it. Several areas: "Lower back,
+// left + Glute / butt, left".
+export function injuryName(inj) {
+  const areas = injuryAreas(inj);
+  return areas.length ? areas.map(areaName).join(" + ") : "Injury";
+}
+
+// "left lower back" — how a sentence names it ("Your left lower back is at
+// 4/10"). Several areas: "left lower back and left glute / butt".
+export function injuryPhrase(inj) {
+  const parts = injuryAreas(inj).map(areaPhrase);
+  if (!parts.length) return "injury";
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 }
 
 // The flags an injury gates: its own, if it has them (a migrated tracker can
-// carry the old gate's), else its zone's.
+// carry the old gate's), else the union of its areas' zone flags.
 export function injuryFlags(inj) {
   if (inj && Array.isArray(inj.flags)) return inj.flags;
-  const z = inj && zoneById(inj.zone);
-  return z ? z.flags : [];
+  const out = new Set();
+  for (const a of injuryAreas(inj)) {
+    const z = zoneById(a.zone);
+    if (z) z.flags.forEach((f) => out.add(f));
+  }
+  return [...out];
+}
+
+// Does any of its areas count toward the whole-week deload?
+export function injuryIsBig(inj) {
+  return injuryAreas(inj).some((a) => { const z = zoneById(a.zone); return !!(z && z.big); });
 }
 
 const median = (xs) => {

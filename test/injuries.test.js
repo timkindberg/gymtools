@@ -217,3 +217,55 @@ test("the coach report lists injuries, chronic or acute, and the healed ones", (
   assert.match(r, /✓ Healed \(archived \d{4}-\d{2}-\d{2}\): Neck/);
   assert.doesNotMatch(r, /undefined/);
 });
+
+// ---- One injury, several areas (the QL and the glute together) ---------------
+
+const { injuryAreas, injuryFlags, normalizeAreas } = await import("../js/injuries.js");
+
+test("one injury can cover several areas: named together, flags are the union", () => {
+  fresh();
+  const inj = store.addInjury({ areas: [{ zone: "lower-back", side: "left" }, { zone: "glute", side: "left" }], note: "QL", score: 5 });
+  assert.equal(injuryAreas(inj).length, 2);
+  assert.equal(injuryName(inj), "Lower back, left + Glute / butt, left");
+  assert.equal(injuryPhrase(inj), "left lower back and left glute / butt");
+  assert.deepEqual(injuryFlags(inj).sort(), ["leglength", "lowback"]);
+  assert.equal(inj.zone, "lower-back", "the first area is mirrored for older readers");
+  // One score per injury, and it gates both areas' lifts.
+  const c = store.checkinFor({ injuries: { [inj.id]: 5 } });
+  assert.equal(c.injuries.length, 1);
+  assert.equal(symptomGate(["leglength"], c).injury, inj.id);
+  assert.equal(symptomGate(["lowback"], c).injury, inj.id);
+  assert.equal(symptomGate(["shoulder"], c), null);
+  // Neck + shoulder blade: neck's flag plus nothing from the upper back.
+  const neck = store.addInjury({ areas: [{ zone: "neck" }, { zone: "upper-back", side: "right" }], score: 2 });
+  assert.deepEqual(neck.areas, [{ zone: "neck", side: null }, { zone: "upper-back", side: null }], "unsided zones carry no side");
+  assert.deepEqual(injuryFlags(neck), ["neck"]);
+});
+
+test("picked areas are cleaned: unknown zones refused, both sides of a zone become 'both'", () => {
+  assert.deepEqual(normalizeAreas([{ zone: "knee", side: "left" }, { zone: "knee", side: "right" }]), [{ zone: "knee", side: "both" }]);
+  assert.deepEqual(normalizeAreas([{ zone: "knee", side: "left" }, { zone: "knee", side: "left" }]), [{ zone: "knee", side: "left" }]);
+  fresh();
+  assert.throws(() => store.addInjury({ areas: [{ zone: "knee", side: "left" }, { zone: "spleen" }] }));
+  assert.throws(() => store.addInjury({ areas: [] }));
+});
+
+test("a multi-area injury counts toward the deload if any area is a big joint", () => {
+  fresh();
+  const inj = store.addInjury({ areas: [{ zone: "wrist", side: "left" }, { zone: "shoulder", side: "left" }], score: 9 });
+  logScores({ [inj.id]: 9 }, daysAgo(0));
+  assert.ok(store.deloadStatus().symptomLoad >= 9);
+});
+
+test("a flare-up matches on any shared area, and brings the new areas along", () => {
+  fresh();
+  const inj = store.addInjury({ areas: [{ zone: "lower-back", side: "right" }], score: 4 });
+  logScores({ [inj.id]: 4 }, daysAgo(5));
+  store.archiveInjury(inj.id);
+  const picked = [{ zone: "lower-back", side: "right" }, { zone: "glute", side: "right" }];
+  assert.equal(store.archivedMatch(picked).id, inj.id);
+  assert.equal(store.archivedMatch([{ zone: "glute", side: "left" }]), null);
+  const back = store.reviveInjury(inj.id, { score: 6, areas: picked });
+  assert.equal(injuryName(back), "Lower back, right + Glute / butt, right");
+  assert.equal(store.injuryHistory(inj.id).length, 1, "same record, same history");
+});

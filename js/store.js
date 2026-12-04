@@ -15,7 +15,7 @@ import {
   rampPrescription, rampState, rampSchedule, resetFrom, canRamp, RESET_DEFAULTS, RAMP_MAX_WEEKS,
 } from "./engine.js";
 import { allExercises, findExercise, PROGRAM, GOALS, STARTING_INJURIES } from "./program.js";
-import { zoneById, injuryName, injuryPhrase, injuryFlags, prefillScore, fadeDue, holdAt } from "./injuries.js";
+import { zoneById, injuryName, injuryPhrase, injuryFlags, injuryAreas, injuryIsBig, normalizeAreas, areaKey, prefillScore, fadeDue, holdAt } from "./injuries.js";
 import { goalProgress, weeksProgress, repEquivalents } from "./goals.js";
 
 const KEY = "gymtools.v1";
@@ -1143,8 +1143,7 @@ function weekSymptomLoad(sessions) {
   for (const s of sessions) {
     for (const [id, v] of Object.entries(s.injuries || {})) {
       const inj = byId.get(id);
-      const zone = inj && zoneById(inj.zone);
-      if (zone && zone.big && v != null) vals.push(Number(v));
+      if (inj && injuryIsBig(inj) && v != null) vals.push(Number(v));
     }
   }
   return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
@@ -1219,14 +1218,26 @@ export function injuryHistory(id) {
 const injuryId = (zone, side) =>
   `${zone}${side ? "-" + side : ""}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
-// A new injury. `started` is where it began: just a date from the check-in, or
-// the exercise it happened on, from the "I tweaked something" button.
-export function addInjury({ zone, side = null, note = "", chronic = false, score = null, started = null } = {}) {
-  if (!zoneById(zone)) throw new Error(`unknown zone "${zone}"`);
+// Picked areas, cleaned, or a single zone/side for the one-area case.
+function areasFrom({ areas = null, zone = null, side = null }) {
+  const raw = Array.isArray(areas) && areas.length ? areas : (zone ? [{ zone, side }] : []);
+  for (const a of raw) if (!zoneById(a.zone)) throw new Error(`unknown zone "${a.zone}"`);
+  const out = normalizeAreas(raw);
+  if (!out.length) throw new Error("an injury needs at least one body area");
+  return out;
+}
+
+// A new injury, on one body area or several (`areas: [{ zone, side }]`; the
+// flags it gates are the union of its zones'). `started` is where it began:
+// just a date from the check-in, or the exercise it happened on, from the
+// "I tweaked something" button.
+export function addInjury({ areas = null, zone = null, side = null, note = "", chronic = false, score = null, started = null } = {}) {
+  const list = areasFrom({ areas, zone, side });
   const now = new Date().toISOString();
   const inj = {
-    id: injuryId(zone, side),
-    zone, side: side || null,
+    id: injuryId(list[0].zone, list[0].side),
+    zone: list[0].zone, side: list[0].side,
+    areas: list,
     note: (note || "").trim(),
     chronic: !!chronic,
     initial: score == null ? null : Number(score),
@@ -1273,10 +1284,15 @@ export function keepInjury(id) {
 // A flare-up of something archived: same record, same id, same history — the
 // chart picks up where it left off. `context` carries the exercise when it
 // came back mid-lift, and today's score.
-export function reviveInjury(id, { score = null, note, chronic, ...context } = {}) {
+export function reviveInjury(id, { score = null, note, chronic, areas = null, ...context } = {}) {
   const inj = getInjury(id);
   if (!inj) return null;
   inj.archivedAt = null;
+  // Back with company: the areas picked this time join the ones it had.
+  if (Array.isArray(areas) && areas.length) {
+    const merged = normalizeAreas([...injuryAreas(inj), ...areas]);
+    Object.assign(inj, { areas: merged, zone: merged[0].zone, side: merged[0].side });
+  }
   delete inj.keptAt;
   if (score != null) inj.initial = Number(score);
   if (note != null && String(note).trim()) inj.note = String(note).trim();
@@ -1287,8 +1303,11 @@ export function reviveInjury(id, { score = null, note, chronic, ...context } = {
 }
 
 // An archived injury in the same spot — the "is this the old one back?" match.
-export function archivedMatch(zone, side = null) {
-  return archivedInjuries().find((i) => i.zone === zone && (i.side || null) === (side || null)) || null;
+// Takes the picked areas (or one zone and side); any shared area is a match.
+export function archivedMatch(zoneOrAreas, side = null) {
+  const keys = new Set((Array.isArray(zoneOrAreas) ? zoneOrAreas : [{ zone: zoneOrAreas, side }])
+    .map((a) => areaKey({ zone: a.zone, side: a.side || null })));
+  return archivedInjuries().find((i) => injuryAreas(i).some((a) => keys.has(areaKey(a)))) || null;
 }
 
 // Only a mistake can be deleted: once it has a score, it has history.

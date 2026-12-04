@@ -16,6 +16,12 @@ have kept asking for a score forever.
   then energy and sleep as before. Add one by tapping a front/back body outline
   (15 plain-language zones, `js/injuries.js` `ZONES`), then left/right, with an
   optional note ("QL").
+- **One injury, several areas.** The QL and the glute hurting together, or
+  the neck and the shoulder blade, are one injury with one score. Tap each
+  spot. Tapping both sides of a zone makes it "both". Its flags are the union
+  of its zones' flags, so it holds every lift that loads any of them. It
+  counts toward the deload if any area is a big joint, and a flare-up matches
+  an archived injury on any shared area.
 - **🩹 tweaked** on every exercise card: the same picker, and the lift plus the
   date become the injury's start. The lift also gets a pain flag, so it holds
   next session.
