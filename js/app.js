@@ -17,7 +17,7 @@ import {
   HARDER_SIDES, SIDE_LABELS, harderSide, harderSideLabel, recordHarderSide,
 } from "./effort.js";
 import { progressionTerms } from "./engine.js";
-import { zoneById, injuryName, injuryAreas, areaKey, holdAt, FADE_DAYS } from "./injuries.js";
+import { zoneById, injuryName, injuryAreas, areaKey, holdAt, liftFlags, FADE_DAYS } from "./injuries.js";
 import { stackText, plateStack, stackDelta } from "./plates.js";
 import * as store from "./store.js";
 import * as sync from "./sync.js";
@@ -414,17 +414,22 @@ route("session", () => {
 // were last time, so on a normal day this is "glance, Start lifting". An acute
 // one that's been quiet for two weeks asks whether it's healed.
 // ---------------------------------------------------------------------------
-function scoreSlider(value, { invert = false, onChange }) {
+// The 0–10 slider every check-in row uses. Its own look (thin track, filled
+// to the value, a white thumb) rather than the platform's, so a row reads as
+// one calm line; `--v` drives the fill.
+function scoreSlider(value, { onChange, label = "" }) {
   const out = el("span.slider-val", { text: String(value) });
-  const slider = el("input.slider", {
-    type: "range", min: 0, max: 10, step: 1, value,
-    oninput: (e) => { out.textContent = e.target.value; onChange(Number(e.target.value)); },
+  const slider = el("input.slider.score-slider", {
+    type: "range", min: 0, max: 10, step: 1, value, "aria-label": label,
+    oninput: (e) => {
+      const v = Number(e.target.value);
+      out.textContent = String(v);
+      slider.style.setProperty("--v", v);
+      onChange(v);
+    },
   });
-  const scale = el("div.slider-scale", {}, [
-    el("span", { text: invert ? "poor" : "none" }),
-    el("span", { text: invert ? "great" : "severe" }),
-  ]);
-  return { out, slider, scale };
+  slider.style.setProperty("--v", value);
+  return { out, slider };
 }
 
 function symptomCheck(draft) {
@@ -436,43 +441,43 @@ function symptomCheck(draft) {
 
   const card = el("div.card.symptom-check");
   card.appendChild(el("h2", { text: "Quick check-in" }));
-  card.appendChild(el("p.muted", { text: "How's each injury today? Long-term ones start at their usual level — only move what's different." }));
-
-  // "Still bothering you?" for the quiet ones.
-  for (const inj of store.injuriesToFade()) {
-    card.appendChild(el("div.fade-ask", {}, [
-      el("p", {}, [el("strong", { text: injuryName(inj) }), ` has been at 0–1 for ${FADE_DAYS}+ days. Still bothering you?`]),
-      el("div.fade-actions", {}, [
-        el("button.btn.ghost.small", { text: "Yes, keep it", onclick: () => { store.keepInjury(inj.id); navigate("session"); } }),
-        el("button.btn.primary.small", { text: "No — healed, archive it", onclick: () => {
-          store.archiveInjury(inj.id); delete draft.injuries[inj.id]; store.saveDraft(draft);
-          toast(`${injuryName(inj)} archived — it'll come back with its history if it flares`); navigate("session");
-        }}),
-      ]),
-    ]));
-  }
+  card.appendChild(el("p.muted.small", { text: "Long-term injuries start at their usual level — only move what's different today." }));
 
   const active = store.getInjuries();
-  if (!active.length) card.appendChild(el("p.muted.small", { text: "Nothing on the injury list. Add one if something's bothering you." }));
-  active.forEach((inj) => card.appendChild(injuryRow(inj, draft)));
+  const fading = new Set(store.injuriesToFade().map((i) => i.id));
+  card.appendChild(el("div.checkin-head", {}, [
+    el("span.checkin-sub", { text: "Injuries" }),
+    el("span.tiny.muted", { text: "0 none · 10 severe" }),
+  ]));
+  if (!active.length) card.appendChild(el("p.muted.small", { text: "Nothing on the list. Add one if something's bothering you." }));
+  active.forEach((inj) => {
+    // "Still bothering you?" sits right above the injury it's about.
+    if (fading.has(inj.id)) card.appendChild(fadeAsk(inj, draft));
+    card.appendChild(injuryRow(inj, draft));
+  });
   card.appendChild(el("button.btn.ghost.full.add-injury", { text: "＋ Add an injury", onclick: async () => {
-    const picked = await injuryPicker({ title: "What's bothering you?" });
+    const picked = await injuryPicker({ title: "Where does it hurt?" });
     if (!picked) return;
     const inj = saveInjuryPick(picked);
     draft.injuries[inj.id] = picked.score;
     store.saveDraft(draft);
     navigate("session");
   }}));
+  if (active.some((i) => (draft.injuries[i.id] ?? 0) >= holdAt(i))) {
+    card.appendChild(el("p.tiny.muted.hold-note", { text: "Holding load: the lifts that lean on that injury keep last session's weight today." }));
+  }
 
-  card.appendChild(el("h3.checkin-sub", { text: "Readiness" }));
+  card.appendChild(el("div.checkin-head.readiness", {}, [
+    el("span.checkin-sub", { text: "Readiness" }),
+    el("span.tiny.muted", { text: "0 poor · 10 great" }),
+  ]));
   SYMPTOMS.forEach((s) => {
     const val = draft.symptoms[s.id] != null ? draft.symptoms[s.id] : 7;
     draft.symptoms[s.id] = val;
-    const { out, slider, scale } = scoreSlider(val, { invert: true, onChange: (v) => { draft.symptoms[s.id] = v; store.saveDraft(draft); } });
-    card.appendChild(el("div.slider-row", {}, [
-      el("div.slider-head", {}, [el("label", { text: s.label }), out]),
-      el("p.muted.tiny", { text: s.hint }),
-      slider, scale,
+    const { out, slider } = scoreSlider(val, { label: s.label, onChange: (v) => { draft.symptoms[s.id] = v; store.saveDraft(draft); } });
+    card.appendChild(el("div.slider-row.checkin-row", {}, [
+      el("div.row-head", {}, [el("span.row-name", { text: s.label }), el("span.row-spacer"), out]),
+      slider,
     ]));
   });
   card.appendChild(el("button.btn.primary.big.full", { text: "Start lifting →", onclick: () => {
@@ -481,34 +486,44 @@ function symptomCheck(draft) {
   return card;
 }
 
-// One injury in the check-in: name, note, slider, and — behind "edit" — the
-// chronic switch, the note, and archive.
+function fadeAsk(inj, draft) {
+  return el("div.fade-ask", {}, [
+    el("p.small", {}, [el("span.fade-dot"), `Quiet for ${FADE_DAYS}+ days. Still bothering you?`]),
+    el("div.fade-actions", {}, [
+      el("button.btn.ghost.small", { text: "Still sore", onclick: () => { store.keepInjury(inj.id); navigate("session"); } }),
+      el("button.btn.ghost.small.good-text", { text: "Healed · archive", onclick: () => {
+        store.archiveInjury(inj.id); delete draft.injuries[inj.id]; store.saveDraft(draft);
+        toast(`${injuryName(inj)} archived — it comes back with its history if it flares`); navigate("session");
+      }}),
+    ]),
+  ]);
+}
+
+// One injury in the check-in: one head line (name, tags, score, ⋯), the note,
+// the slider. Flared shows as a tag and a bar on the left, not a sentence.
 function injuryRow(inj, draft) {
   const val = draft.injuries[inj.id] ?? 0;
-  const status = el("p.tiny.injury-status");
-  const paint = (v) => {
-    const angry = v >= holdAt(inj);
-    status.textContent = angry
-      ? `${inj.chronic ? "Angry" : "Flared"} — the lifts that load it hold their weight today.`
-      : "";
-    row.classList.toggle("angry", angry);
-  };
-  const { out, slider, scale } = scoreSlider(val, { onChange: (v) => { draft.injuries[inj.id] = v; store.saveDraft(draft); paint(v); } });
+  const pill = el("span.pill.hold-pill", { text: inj.chronic ? "Angry" : "Flared" });
+  const paint = (v) => row.classList.toggle("angry", v >= holdAt(inj));
+  const { out, slider } = scoreSlider(val, { label: injuryName(inj), onChange: (v) => { draft.injuries[inj.id] = v; store.saveDraft(draft); paint(v); } });
   const editHost = el("div.injury-edit");
-  const row = el("div.slider-row.injury-row", {}, [
-    el("div.slider-head", {}, [
-      el("label", {}, [
-        injuryName(inj),
-        inj.chronic ? el("span.chronic-badge.tiny", { text: "chronic" }) : null,
-      ]),
+  const toggleEdit = () => {
+    if (editHost.firstChild) { clear(editHost); editBtn.setAttribute("aria-expanded", "false"); return; }
+    editHost.appendChild(injuryEditor(inj, draft));
+    editBtn.setAttribute("aria-expanded", "true");
+  };
+  const editBtn = el("button.icon-btn.row-edit", { text: "⋯", title: "Edit injury", "aria-label": `Edit ${injuryName(inj)}`, "aria-expanded": "false", onclick: toggleEdit });
+  const row = el("div.slider-row.checkin-row.injury-row", {}, [
+    el("div.row-head", {}, [
+      el("button.row-name", { text: injuryName(inj), onclick: toggleEdit }),
+      inj.chronic ? el("span.chronic-badge", { text: "Chronic" }) : null,
+      pill,
+      el("span.row-spacer"),
       out,
+      editBtn,
     ]),
-    inj.note ? el("p.muted.tiny", { text: inj.note }) : null,
-    slider, scale, status,
-    el("button.link-btn.tiny", { text: "edit", onclick: () => {
-      if (editHost.firstChild) { clear(editHost); return; }
-      editHost.appendChild(injuryEditor(inj, draft));
-    }}),
+    inj.note ? el("p.row-note", { text: inj.note }) : null,
+    slider,
     editHost,
   ]);
   paint(val);
@@ -566,32 +581,65 @@ async function tweakFlow(draft, entry, exDef, name) {
 }
 
 // ---- The body picker --------------------------------------------------------
-// Front/back outline, ~15 plain-language zones. Tap a spot (the half you tap
-// pre-picks the side), confirm left/right, optionally note it, rate it. Big
-// targets: this gets used one-handed between sets.
+// A muscle-map outline, front and back, in the spirit of the diagram on a gym
+// machine: one smooth silhouette, each zone a soft shape over it, separated by
+// thin gaps in the card colour. Tap a zone (the half you tap is the side),
+// tap more than one if they hurt together, tap again to take one away.
 //
-// Coordinates are in a 200×360 box. Each zone is drawn on the viewer's left
-// (`a`) and right (`b`); facing you, the body's right is on your left.
+// Geometry lives in a 200×420 box and is drawn for the viewer's LEFT half
+// only; the right half is the mirror image (x → 200 − x). Facing you, the
+// body's right is on your left; from behind, its left is.
+//   e: [cx, cy, rx, ry, rotationDeg]   r: [x, y, w, h, radius]
+//   c: a centre zone, drawn once on the midline
+const SILHOUETTE_HALF =
+  "M100 48 L92 50 C91 58 90 62 86 66 C74 68 60 70 54 76 C46 82 44 96 44 110 " +
+  "C42 130 40 150 40 162 C37 185 34 205 33 228 C32 238 30 250 32 262 " +
+  "C34 268 40 268 42 262 C44 250 44 238 45 230 C47 210 51 190 53 170 " +
+  "C55 150 58 128 60 112 C63 140 70 160 70 178 C70 190 64 200 64 212 " +
+  "C62 240 64 270 68 298 C66 320 68 350 72 382 C70 392 66 402 68 410 " +
+  "L94 410 C94 400 92 392 90 384 C92 350 92 320 92 300 C94 270 98 240 98 222 L100 218 Z";
+
 const FIGURE = {
   front: {
-    a: "right",
-    spots: [
-      { zone: "shoulder", a: [60, 68, 14] }, { zone: "chest", a: [84, 90, 15] },
-      { zone: "abs", c: [100, 138, 20] }, { zone: "elbow", a: [46, 128, 13] },
-      { zone: "wrist", a: [38, 192, 14] }, { zone: "hip", a: [82, 196, 13] },
-      { zone: "thigh-front", a: [82, 234, 14] }, { zone: "knee", a: [81, 272, 13] },
-      { zone: "calf", a: [80, 304, 12] }, { zone: "ankle", a: [80, 340, 12] },
+    near: "right", // the body side drawn on the viewer's left
+    caption: "Facing you",
+    zones: [
+      { zone: "neck", c: true, e: [100, 58, 8, 7, 0] },
+      { zone: "shoulder", e: [57, 86, 11, 15, 18] },
+      { zone: "chest", e: [80, 95, 17, 13, 6] },
+      { zone: "biceps", e: [50, 128, 7, 20, 8] },
+      { zone: "elbow", e: [46, 160, 7, 6, 0] },
+      { zone: "forearm", e: [42, 193, 7, 22, 8] },
+      { zone: "wrist", e: [38, 244, 7, 16, 6] },
+      { zone: "abs", c: true, r: [88, 112, 24, 64, 9] },
+      { zone: "side", e: [72, 150, 6, 20, -6] },
+      { zone: "hip", e: [77, 193, 10, 8, -28] },
+      { zone: "groin", e: [92, 216, 5, 11, -10] },
+      { zone: "thigh-front", e: [80, 252, 12, 32, 3] },
+      { zone: "knee", e: [80, 298, 10, 9, 0] },
+      { zone: "shin", e: [81, 340, 7, 30, 0] },
+      { zone: "ankle", e: [81, 395, 10, 11, 0] },
     ],
   },
   back: {
-    a: "left",
-    spots: [
-      { zone: "neck", c: [100, 50, 11] }, { zone: "shoulder", a: [60, 68, 14] },
-      { zone: "upper-back", c: [100, 96, 20] }, { zone: "lower-back", a: [88, 152, 12] },
-      { zone: "elbow", a: [46, 128, 13] }, { zone: "wrist", a: [38, 192, 14] },
-      { zone: "glute", a: [84, 192, 14] }, { zone: "thigh-back", a: [82, 234, 14] },
-      { zone: "knee", a: [81, 272, 13] }, { zone: "calf", a: [80, 304, 12] },
-      { zone: "ankle", a: [80, 340, 12] },
+    near: "left",
+    caption: "From behind",
+    zones: [
+      { zone: "neck", c: true, e: [100, 57, 8, 7, 0] },
+      { zone: "trap", e: [80, 71, 15, 6, 12] },
+      { zone: "shoulder", e: [57, 86, 11, 15, 18] },
+      { zone: "upper-back", e: [83, 102, 13, 15, 0] },
+      { zone: "triceps", e: [50, 128, 7, 20, 8] },
+      { zone: "elbow", e: [46, 160, 7, 6, 0] },
+      { zone: "forearm", e: [42, 193, 7, 22, 8] },
+      { zone: "wrist", e: [38, 244, 7, 16, 6] },
+      { zone: "mid-back", e: [77, 138, 10, 20, -8] },
+      { zone: "lower-back", e: [91, 168, 8, 14, 0] },
+      { zone: "glute", e: [83, 202, 15, 14, 0] },
+      { zone: "thigh-back", e: [80, 252, 12, 30, 3] },
+      { zone: "knee", e: [80, 297, 10, 8, 0] },
+      { zone: "calf", e: [80, 333, 10, 25, 0] },
+      { zone: "ankle", e: [81, 395, 10, 11, 0] },
     ],
   },
 };
@@ -619,111 +667,155 @@ function toggleArea(areas, zone, side) {
   return [...rest.slice(0, i), { zone, side: "both" }, ...rest.slice(i)];
 }
 
-function bodyFigure(view, selected, activeSpots, onPick) {
-  const svg = svgEl("svg", { viewBox: "0 0 200 360", class: "body-figure", role: "group", "aria-label": `Body, ${view}` });
-  // The outline: head, torso, and limbs as thick round strokes.
-  const body = (name, attrs) => svg.appendChild(svgEl(name, { class: "body-shape", ...attrs }));
-  body("circle", { cx: 100, cy: 26, r: 17 });
-  body("path", { d: "M92 40 L108 40 L108 56 L92 56 Z" });
-  body("path", { d: "M70 56 L130 56 Q142 60 138 82 L130 170 L134 204 L66 204 L70 170 L62 82 Q58 60 70 56 Z" });
-  ["M60 66 L46 128 L38 190", "M140 66 L154 128 L162 190"].forEach((d) => body("path", { d, class: "body-limb arm" }));
-  ["M84 204 L82 272 L80 340", "M116 204 L118 272 L120 340"].forEach((d) => body("path", { d, class: "body-limb leg" }));
-  const other = view === "front" ? "left" : "right";
-  svg.appendChild(svgEl("text", { x: 8, y: 352, class: "body-side" }, FIGURE[view].a === "right" ? "R" : "L"));
-  svg.appendChild(svgEl("text", { x: 184, y: 352, class: "body-side" }, other === "right" ? "R" : "L"));
+const sideText = (zone, side) => {
+  const z = zoneById(zone);
+  return side ? `${z.label} · ${side}` : z.label;
+};
 
-  const spot = (zone, [cx, cy, r], side) => {
-    const key = `${zone}:${side || ""}`;
+function bodyFigure(view, selected, injured, onPick) {
+  const fig = FIGURE[view];
+  const far = fig.near === "right" ? "left" : "right";
+  const svg = svgEl("svg", { viewBox: "0 0 200 420", class: "body-figure", role: "group", "aria-label": `Body, ${fig.caption.toLowerCase()}` });
+  svg.appendChild(svgEl("ellipse", { cx: 100, cy: 29, rx: 16, ry: 20, class: "body-base" }));
+  svg.appendChild(svgEl("path", { d: SILHOUETTE_HALF, class: "body-base" }));
+  svg.appendChild(svgEl("path", { d: SILHOUETTE_HALF, class: "body-base", transform: "matrix(-1 0 0 1 200 0)" }));
+
+  // Centres, for the forgiving tap: a tap that lands between shapes goes to
+  // the nearest zone, so the small joints stay easy to hit with a thumb.
+  const centres = [];
+  const shape = (def, side, mirror) => {
+    const key = `${def.zone}:${side || ""}`;
+    let node, cx, cy;
+    if (def.r) {
+      const [x, y, w, h, rad] = def.r;
+      node = svgEl("rect", { x: mirror ? 200 - x - w : x, y, width: w, height: h, rx: rad });
+      cx = (mirror ? 200 - x - w : x) + w / 2; cy = y + h / 2;
+    } else {
+      const [ex, ey, rx, ry, rot] = def.e;
+      cx = mirror ? 200 - ex : ex; cy = ey;
+      node = svgEl("ellipse", { cx, cy, rx, ry, transform: `rotate(${mirror ? -rot : rot} ${cx} ${cy})` });
+    }
     const on = selected.has(key);
-    const cls = "body-zone" + (on ? " sel" : "") + (activeSpots.has(key) ? " has" : "");
-    const z = zoneById(zone);
-    const c = svgEl("circle", { cx, cy, r, class: cls, role: "button", tabindex: 0,
-      "aria-pressed": String(on), "aria-label": `${z.label}${side ? ", " + side : ""}` });
-    c.addEventListener("click", () => onPick(zone, side));
-    c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(zone, side); } });
-    svg.appendChild(c);
+    node.setAttribute("class", "body-zone" + (on ? " sel" : "") + (injured.has(key) ? " has" : ""));
+    node.setAttribute("role", "button");
+    node.setAttribute("tabindex", "0");
+    node.setAttribute("aria-pressed", String(on));
+    node.setAttribute("aria-label", sideText(def.zone, side));
+    node.dataset.zone = def.zone;
+    node.dataset.side = side || "";
+    node.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(def.zone, side); } });
+    svg.appendChild(node);
+    centres.push({ zone: def.zone, side, cx, cy });
   };
-  for (const s of FIGURE[view].spots) {
-    if (s.c) { spot(s.zone, s.c, null); continue; }
-    const [x, y, r] = s.a;
-    spot(s.zone, [x, y, r], FIGURE[view].a);
-    spot(s.zone, [200 - x, y, r], other);
+  for (const def of fig.zones) {
+    if (def.c) { shape(def, null, false); continue; }
+    shape(def, fig.near, false);
+    shape(def, far, true);
   }
+  // Side labels under each foot.
+  svg.appendChild(svgEl("text", { x: 70, y: 419, class: "body-side", "text-anchor": "middle" }, fig.near === "right" ? "R" : "L"));
+  svg.appendChild(svgEl("text", { x: 130, y: 419, class: "body-side", "text-anchor": "middle" }, far === "right" ? "R" : "L"));
+
+  svg.addEventListener("click", (e) => {
+    const hit = e.target && e.target.dataset && e.target.dataset.zone;
+    if (hit) { onPick(hit, e.target.dataset.side || null); return; }
+    const ctm = svg.getScreenCTM && svg.getScreenCTM();
+    if (!ctm) return;
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(ctm.inverse());
+    let best = null, bestD = 30 * 30;
+    for (const c of centres) {
+      const d = (c.cx - pt.x) ** 2 + (c.cy - pt.y) ** 2;
+      if (d < bestD) { best = c; bestD = d; }
+    }
+    if (best) onPick(best.zone, best.side);
+  });
   return svg;
 }
 
 // Resolves to { areas: [{ zone, side }], note, chronic, score, reviveId? } or
-// null. One injury can cover several areas (the QL and the glute together):
-// tap each spot that hurts, on either view; tap again to take one away.
+// null. One injury can cover several areas (the QL and the glute together).
 function injuryPicker({ title }) {
   return new Promise((resolve) => {
-    const st = { view: "back", areas: [], note: "", chronic: false, score: 3, reviveId: null };
+    const st = { view: "back", areas: [], last: null, note: "", chronic: false, score: 3, reviveId: null };
     const active = store.getInjuries();
-    const activeSpots = spotKeys(active.flatMap(injuryAreas));
+    const injured = spotKeys(active.flatMap(injuryAreas));
     const archived = store.archivedInjuries();
     const overlay = el("div.modal-overlay", { onclick: (e) => { if (e.target === overlay) done(null); } });
     const box = el("div.modal.injury-picker");
     overlay.appendChild(box);
     document.body.appendChild(overlay);
 
-    const setAreas = (areas) => {
+    const setAreas = (areas, { reviveId } = {}) => {
       st.areas = areas;
-      const match = areas.length ? store.archivedMatch(areas) : null;
+      const match = reviveId ? store.getInjury(reviveId) : (areas.length ? store.archivedMatch(areas) : null);
       st.reviveId = match ? match.id : null;
       if (match) st.chronic = !!match.chronic;
       draw();
     };
 
     const draw = () => {
+      const scroll = box.scrollTop;
       clear(box);
-      box.appendChild(el("p.modal-msg", { text: title }));
+      const body = el("div.picker-body");
+      box.appendChild(body);
+      body.appendChild(el("h3.picker-title", { text: title }));
 
       if (archived.length && !st.areas.length) {
-        box.appendChild(el("p.muted.tiny", { text: "Back again?" }));
-        box.appendChild(el("div.reason-chips", {}, archived.slice(0, 6).map((inj) => el("button.chip-btn", {
+        body.appendChild(el("p.tiny.muted.picker-label", { text: "Back again?" }));
+        body.appendChild(el("div.reason-chips", {}, archived.slice(0, 6).map((inj) => el("button.chip-btn", {
           text: injuryName(inj) + (inj.note ? ` · ${inj.note}` : ""),
-          onclick: () => { setAreas(injuryAreas(inj).map((a) => ({ ...a }))); st.reviveId = inj.id; st.chronic = !!inj.chronic; draw(); },
+          onclick: () => setAreas(injuryAreas(inj).map((a) => ({ ...a })), { reviveId: inj.id }),
         }))));
       }
 
-      box.appendChild(el("div.seg.picker-seg", {}, ["front", "back"].map((v) => el("button.seg-btn" + (st.view === v ? ".active" : ""), {
-        text: v === "front" ? "Front" : "Back", onclick: () => { st.view = v; draw(); },
+      body.appendChild(el("div.picker-seg", {}, ["front", "back"].map((v) => el("button.picker-seg-btn" + (st.view === v ? ".active" : ""), {
+        text: v === "front" ? "Front" : "Back", "aria-pressed": String(st.view === v), onclick: () => { st.view = v; draw(); },
       }))));
-      box.appendChild(bodyFigure(st.view, spotKeys(st.areas), activeSpots, (zone, side) => setAreas(toggleArea(st.areas, zone, side))));
+      body.appendChild(el("p.picker-readout", { text: st.last ? st.last : FIGURE[st.view].caption }));
+      body.appendChild(bodyFigure(st.view, spotKeys(st.areas), injured, (zone, side) => {
+        const z = zoneById(zone);
+        const s = z.sided === false ? null : side;
+        const next = toggleArea(st.areas, zone, s);
+        st.last = next.length >= st.areas.length ? sideText(zone, s) : `${sideText(zone, s)} — removed`;
+        setAreas(next);
+      }));
 
       if (!st.areas.length) {
-        box.appendChild(el("p.muted.small.center", { text: "Tap where it hurts — tap more than one spot if they hurt together." }));
+        body.appendChild(el("p.muted.small.center", { text: "Tap where it hurts. Tap more than one spot if they hurt together." }));
       } else {
-        // The picked areas, each removable — the outline is small, this is the
-        // part you can read.
-        box.appendChild(el("div.reason-chips.picked-areas", {}, st.areas.map((a, i) => el("button.chip-btn.on", {
-          text: `${injuryName({ areas: [a] })} ✕`, "aria-label": `Remove ${injuryName({ areas: [a] })}`,
-          onclick: () => setAreas(st.areas.filter((_, j) => j !== i)),
-        }))));
-        if (st.areas.length === 1) box.appendChild(el("p.muted.tiny.center", { text: "Hurts somewhere else too? Tap that spot as well." }));
+        body.appendChild(el("div.picked-areas", {}, st.areas.map((a, i) => el("span.area-chip", {}, [
+          el("span", { text: injuryName({ areas: [a] }) }),
+          el("button.area-x", { text: "×", "aria-label": `Remove ${injuryName({ areas: [a] })}`, onclick: () => { st.last = null; setAreas(st.areas.filter((_, j) => j !== i)); } }),
+        ]))));
         const keys = new Set(st.areas.map(areaKey));
         const already = active.find((i) => injuryAreas(i).some((a) => keys.has(areaKey(a))));
-        if (already) box.appendChild(el("p.tiny.warn-text", { text: `${injuryName(already)} is already on your list — this adds a second one. Cancel and use its slider instead?` }));
+        if (already) body.appendChild(el("p.callout.warn", { text: `${injuryName(already)} is already on your list. This adds a separate injury — cancel and use its slider if it's the same one.` }));
         const revive = st.reviveId && store.getInjury(st.reviveId);
-        if (revive) box.appendChild(el("p.tiny.muted", { text: `You had ${injuryName(revive)} before (archived ${fmtDate(revive.archivedAt)}). Saving brings it back with its history.` }));
-        box.appendChild(el("div.modal-field", {}, [el("input.input", {
-          type: "text", maxlength: 80, value: st.note,
+        if (revive) body.appendChild(el("p.callout", { text: `You had ${injuryName(revive)} before (healed ${fmtDate(revive.archivedAt)}). Saving brings it back with its history.` }));
+
+        body.appendChild(el("input.input.picker-note", {
+          type: "text", maxlength: 80, value: st.note, "aria-label": "Note",
           placeholder: revive && revive.note ? revive.note : "Note (optional) — e.g. QL, meniscus",
           oninput: (e) => { st.note = e.target.value; },
-        })]));
-        const { out, slider, scale } = scoreSlider(st.score, { onChange: (v) => { st.score = v; } });
-        box.appendChild(el("div.slider-row", {}, [el("div.slider-head", {}, [el("label", { text: "How bad right now?" }), out]), slider, scale]));
-        box.appendChild(el("label.toggle", {}, [
+        }));
+        const { out, slider } = scoreSlider(st.score, { label: "How bad right now", onChange: (v) => { st.score = v; } });
+        body.appendChild(el("div.slider-row.checkin-row", {}, [
+          el("div.row-head", {}, [el("span.row-name", { text: "How bad right now?" }), el("span.row-spacer"), out]),
+          slider,
+          el("div.slider-scale", {}, [el("span", { text: "none" }), el("span", { text: "severe" })]),
+        ]));
+        body.appendChild(el("label.toggle.picker-toggle", {}, [
           el("input", { type: "checkbox", checked: st.chronic, onchange: (e) => { st.chronic = e.target.checked; } }),
-          el("span", { text: "Chronic — a long-term one that never fully goes away" }),
+          el("span", {}, [el("strong", { text: "Chronic" }), el("span.muted", { text: " — long-term, never fully goes away" })]),
         ]));
       }
 
-      box.appendChild(el("div.modal-actions", {}, [
+      box.appendChild(el("div.picker-actions", {}, [
         el("button.btn.ghost", { text: "Cancel", onclick: () => done(null) }),
-        el("button.btn.primary", { text: st.reviveId ? "Bring it back" : "Add", disabled: !st.areas.length,
+        el("button.btn.primary", { text: st.reviveId ? "Bring it back" : "Add injury", disabled: !st.areas.length,
           onclick: () => done({ areas: st.areas, note: st.note, chronic: st.chronic, score: st.score, reviveId: st.reviveId }) }),
       ]));
+      box.scrollTop = scroll;
     };
     draw();
     function done(v) { overlay.remove(); resolve(v); }
@@ -744,6 +836,19 @@ const ZONE_ADVICE = {
   shoulder: "🎲 swap barbell presses to the neutral-grip DB versions and add an extra cuff/face-pull warm-up set.",
   "lower-back": "brace before every rep, straps on, 🎲 swap the deadlift and RDLs for a machine or chest-supported version, and leave the suitcase carry for another day.",
   neck: "chin tucks and the upper-trap stretch before you start; no shrugging into the face pulls.",
+  trap: "chin tucks and the upper-trap stretch before you start; no shrugging into the face pulls, and go lighter on carries.",
+  biceps: "no curls to failure today, straps on the pulls, and stop a rep short on anything that bites at the elbow crease.",
+  triceps: "go lighter on pushdowns and presses, stop short of lockout if it pinches, and skip dips.",
+  forearm: "straps on the pulls, neutral grips, and hammer curls only.",
+  chest: "go lighter on presses and flys, stop short of the deep stretch at the bottom.",
+  "upper-back": "keep rows controlled, no jerking off the floor, and give the face pulls an extra light warm-up set.",
+  "mid-back": "go lighter on pulldowns and rows, and don't reach into the full stretch at the top.",
+  side: "skip the loaded side bends and carries if they pull; Pallof presses light.",
+  abs: "no hanging leg raises or ab-wheel today; brace gently rather than hard.",
+  groin: "short lunges, no wide stances, and skip the adductor machine.",
+  calf: "skip the calf raises, and no jumping or running in the warm-up.",
+  shin: "bike over treadmill for the warm-up.",
+  ankle: "bike over treadmill for the warm-up, and keep a flat shoe on for squats.",
 };
 
 function symptomAlerts(checkin, exercises = []) {
@@ -754,7 +859,9 @@ function symptomAlerts(checkin, exercises = []) {
     // Several areas, several kinds of advice — each said once.
     const tips = [...new Set(injuryAreas(rec).map((a) => ZONE_ADVICE[a.zone]).filter(Boolean))];
     const advice = tips.length ? tips.join(" Also: ") : "flag ⚠︎ pain on any lift that aggravates it.";
-    const held = exercises.filter((e) => (e.flags || []).some((f) => inj.flags.includes(f))).map((e) => e.name);
+    const held = exercises
+      .filter((e) => liftFlags(e.flags, getMovement(e.movement)).some((f) => inj.flags.includes(f)))
+      .map((e) => e.name);
     const name = inj.name.replace(/^./, (c) => c.toUpperCase());
     out.push(`${name} is at ${inj.score}/10 — ${advice}` +
       (held.length ? ` Holding load today: ${held.join(", ")}.` : " No lift today is tagged for it — flag ⚠︎ pain if one hurts."));

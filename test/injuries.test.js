@@ -11,6 +11,7 @@ installBrowserGlobals();
 const store = await import("../js/store.js");
 const { ZONES, zoneById, injuryName, injuryPhrase, prefillScore, fadeDue, HOLD_AT, FADE_DAYS } = await import("../js/injuries.js");
 const { STARTING_INJURIES, allExercises, findExercise, FLAG_LABELS } = await import("../js/program.js");
+const { MOVEMENTS, getMovement } = await import("../js/movements.js");
 const { symptomGate } = await import("../js/engine.js");
 
 const DAY = 86400000;
@@ -21,13 +22,18 @@ const logScores = (scores, date) =>
 
 // ---- The zones ----------------------------------------------------------------
 
-test("about fifteen plain-language zones, each gating only flags the program uses", () => {
-  assert.ok(ZONES.length >= 13 && ZONES.length <= 17);
+test("plain-language zones, each gating only flags and patterns that exist", () => {
+  assert.ok(ZONES.length >= 20, "arms, upper back left/right, and the rest");
+  for (const id of ["biceps", "triceps", "forearm", "upper-back", "mid-back", "trap", "groin", "shin", "calf"]) assert.ok(zoneById(id), id);
+  assert.notEqual(zoneById("upper-back").sided, false, "upper back is left or right");
   const flags = new Set(Object.keys(FLAG_LABELS));
+  const patterns = new Set(Object.values(MOVEMENTS).map((m) => m.pattern));
   for (const z of ZONES) {
     for (const f of z.flags) assert.ok(flags.has(f), `${z.id} gates unknown flag ${f}`);
+    for (const p of z.patterns || []) assert.ok(patterns.has(p), `${z.id} names unknown pattern ${p}`);
     assert.ok(z.views.length, `${z.id} is on the outline`);
   }
+  assert.equal(new Set(ZONES.map((z) => z.id)).size, ZONES.length, "ids are unique");
   assert.equal(zoneById("lower-back").flags[0], "lowback");
   assert.equal(injuryName({ zone: "lower-back", side: "left" }), "Lower back, left");
   assert.equal(injuryPhrase({ zone: "knee", side: "right" }), "right knee");
@@ -220,7 +226,7 @@ test("the coach report lists injuries, chronic or acute, and the healed ones", (
 
 // ---- One injury, several areas (the QL and the glute together) ---------------
 
-const { injuryAreas, injuryFlags, normalizeAreas } = await import("../js/injuries.js");
+const { injuryAreas, injuryFlags, normalizeAreas, liftFlags } = await import("../js/injuries.js");
 
 test("one injury can cover several areas: named together, flags are the union", () => {
   fresh();
@@ -228,7 +234,7 @@ test("one injury can cover several areas: named together, flags are the union", 
   assert.equal(injuryAreas(inj).length, 2);
   assert.equal(injuryName(inj), "Lower back, left + Glute / butt, left");
   assert.equal(injuryPhrase(inj), "left lower back and left glute / butt");
-  assert.deepEqual(injuryFlags(inj).sort(), ["leglength", "lowback"]);
+  for (const f of ["lowback", "leglength", "pattern:hip-extension"]) assert.ok(injuryFlags(inj).includes(f), f);
   assert.equal(inj.zone, "lower-back", "the first area is mirrored for older readers");
   // One score per injury, and it gates both areas' lifts.
   const c = store.checkinFor({ injuries: { [inj.id]: 5 } });
@@ -237,9 +243,11 @@ test("one injury can cover several areas: named together, flags are the union", 
   assert.equal(symptomGate(["lowback"], c).injury, inj.id);
   assert.equal(symptomGate(["shoulder"], c), null);
   // Neck + shoulder blade: neck's flag plus nothing from the upper back.
-  const neck = store.addInjury({ areas: [{ zone: "neck" }, { zone: "upper-back", side: "right" }], score: 2 });
-  assert.deepEqual(neck.areas, [{ zone: "neck", side: null }, { zone: "upper-back", side: null }], "unsided zones carry no side");
-  assert.deepEqual(injuryFlags(neck), ["neck"]);
+  // Neck + right shoulder blade: the neck's flag plus what loads the upper back.
+  const neck = store.addInjury({ areas: [{ zone: "neck", side: "left" }, { zone: "upper-back", side: "right" }], score: 2 });
+  assert.deepEqual(neck.areas, [{ zone: "neck", side: null }, { zone: "upper-back", side: "right" }], "unsided zones carry no side");
+  assert.ok(injuryFlags(neck).includes("neck"));
+  assert.ok(injuryFlags(neck).includes("pattern:horizontal-pull"));
 });
 
 test("picked areas are cleaned: unknown zones refused, both sides of a zone become 'both'", () => {
@@ -268,4 +276,17 @@ test("a flare-up matches on any shared area, and brings the new areas along", ()
   const back = store.reviveInjury(inj.id, { score: 6, areas: picked });
   assert.equal(injuryName(back), "Lower back, right + Glute / butt, right");
   assert.equal(store.injuryHistory(inj.id).length, 1, "same record, same history");
+});
+
+test("arm and back zones hold lifts by what they do, not only by hand-tagged flags", () => {
+  fresh();
+  const bi = store.addInjury({ areas: [{ zone: "biceps", side: "left" }], score: 5 });
+  const c = store.checkinFor({ injuries: { [bi.id]: 5 } });
+  const lift = (slot) => liftFlags(findExercise(slot).flags, getMovement(findExercise(slot).movement));
+  assert.ok(symptomGate(lift("c5"), c), "the hammer curl holds");
+  assert.ok(symptomGate(lift("b9"), c), "so do pull-ups");
+  assert.equal(symptomGate(lift("a1"), c), null, "the squat doesn't");
+  const tri = store.addInjury({ areas: [{ zone: "triceps", side: "right" }], score: 5 });
+  const t = store.checkinFor({ injuries: { [tri.id]: 5 } });
+  assert.ok(symptomGate(["pattern:" + getMovement("barbell-bench-press").pattern], t), "a sore triceps holds the bench");
 });

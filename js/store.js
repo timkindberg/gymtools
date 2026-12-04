@@ -15,7 +15,7 @@ import {
   rampPrescription, rampState, rampSchedule, resetFrom, canRamp, RESET_DEFAULTS, RAMP_MAX_WEEKS,
 } from "./engine.js";
 import { allExercises, findExercise, PROGRAM, GOALS, STARTING_INJURIES } from "./program.js";
-import { zoneById, injuryName, injuryPhrase, injuryFlags, injuryAreas, injuryIsBig, normalizeAreas, areaKey, prefillScore, fadeDue, holdAt } from "./injuries.js";
+import { zoneById, injuryName, injuryPhrase, injuryFlags, injuryAreas, injuryIsBig, normalizeAreas, areaKey, prefillScore, fadeDue, holdAt, liftFlags } from "./injuries.js";
 import { goalProgress, weeksProgress, repEquivalents } from "./goals.js";
 
 const KEY = "gymtools.v1";
@@ -793,7 +793,7 @@ export function suggestion(movementId, prescription, context = {}) {
     prescription: prescription || (movement && movement.prescription) || null,
     history: movementSessions(movementId),
     symptoms: context.symptoms || null,
-    flags: context.flags || (slot && slot.flags) || [],
+    flags: liftFlags(context.flags || (slot && slot.flags) || [], movement),
     scheduledDeload: !!context.scheduledDeload,
     units: getProfile().units,
     targetRpe: slot ? slot.rpe : null,
@@ -801,7 +801,7 @@ export function suggestion(movementId, prescription, context = {}) {
   // The review gets the last word — but only where it actually left one, and
   // never silently: the engine's own answer travels along in `engine` so both
   // the card and the next report can show what was corrected (#11).
-  return applyOverride(movementId, sugg, { prescription, symptoms: context.symptoms || null, flags: context.flags || (slot && slot.flags) || [] });
+  return applyOverride(movementId, sugg, { prescription, symptoms: context.symptoms || null, flags: liftFlags(context.flags || (slot && slot.flags) || [], movement) });
 }
 
 // A first-time movement's estimate, from a cousin with history (#12). Kept

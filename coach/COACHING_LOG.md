@@ -16,6 +16,15 @@ have kept asking for a score forever.
   then energy and sleep as before. Add one by tapping a front/back body outline
   (15 plain-language zones, `js/injuries.js` `ZONES`), then left/right, with an
   optional note ("QL").
+- **23 zones** (`js/injuries.js` `ZONES`), in everyday words: neck, top of
+  shoulder/trap, shoulder, biceps, triceps, elbow, forearm, wrist/hand, chest,
+  stomach, side of waist, upper back, mid back/lats, lower back, hip,
+  groin/inner thigh, glute, front and back of thigh, knee, shin, calf,
+  ankle/foot. Besides the program's hand-tagged flags, a zone can name the
+  **movement patterns** that load it (from `movements.js`). A sore biceps holds
+  every curl and pull, and a sore triceps every press and pushdown, including
+  whatever 🎲 swapped in, without tagging each slot. The engine gets a lift's
+  pattern as one more flag (`pattern:elbow-flexion`).
 - **One injury, several areas.** The QL and the glute hurting together, or
   the neck and the shoulder blade, are one injury with one score. Tap each
   spot. Tapping both sides of a zone makes it "both". Its flags are the union

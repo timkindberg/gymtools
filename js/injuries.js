@@ -19,28 +19,59 @@
 // No DOM and no storage here; store.js owns the records, app.js draws them.
 // =============================================================================
 
-// ~15 zones, plain language — no muscle names. `flags` are the exercise flags
-// (program.js) an angry injury here holds; a zone with none still shows up in
-// the check-in and the report, and the ⚠︎ pain button covers the lift that
-// hurts. `big` zones feed the whole-week deload trigger; a sore wrist or neck
-// shouldn't deload his squat (they gate their own lifts instead).
+// 23 zones, everyday words — the names on a gym machine's muscle diagram,
+// not an anatomy exam. Each zone says which lifts an angry injury there holds,
+// two ways:
+//   flags     the program's own exercise flags (program.js), hand-tagged per
+//             slot — "knee", "shoulder", "lowback"…
+//   patterns  movement patterns from the registry (movements.js) that load
+//             the zone — a sore biceps holds every curl and every pull, whether
+//             or not a slot was ever tagged for it, and whatever 🎲 swapped in.
+// A zone with neither still shows up in the check-in and the report, and the
+// ⚠︎ pain button covers the lift that hurts. `big` zones feed the whole-week
+// deload trigger; a sore wrist or neck shouldn't deload his squat (they gate
+// their own lifts instead). `views` says which side of the outline draws it.
+// Ids are stored on records: rename the label freely, never the id.
 export const ZONES = [
-  { id: "neck", label: "Neck", flags: ["neck"], views: ["back"], sided: false },
+  // head & neck
+  { id: "neck", label: "Neck", flags: ["neck"], views: ["front", "back"], sided: false },
+  { id: "trap", label: "Top of shoulder / trap", flags: ["neck"], patterns: ["carry", "rear-delt"], views: ["back"] },
+  // shoulders & arms
   { id: "shoulder", label: "Shoulder", flags: ["shoulder"], views: ["front", "back"], big: true },
-  { id: "chest", label: "Chest", flags: [], views: ["front"] },
-  { id: "upper-back", label: "Upper back", flags: [], views: ["back"], sided: false, big: true },
-  { id: "abs", label: "Stomach / abs", flags: [], views: ["front"], sided: false },
-  { id: "lower-back", label: "Lower back", flags: ["lowback"], views: ["back"], big: true },
+  { id: "biceps", label: "Biceps", flags: [], patterns: ["elbow-flexion", "vertical-pull", "horizontal-pull"], views: ["front"] },
+  { id: "triceps", label: "Triceps", flags: [], patterns: ["elbow-extension", "horizontal-push", "incline-push", "vertical-push"], views: ["back"] },
   { id: "elbow", label: "Elbow", flags: ["wrist"], views: ["front", "back"] },
+  { id: "forearm", label: "Forearm", flags: ["wrist"], views: ["front", "back"] },
   { id: "wrist", label: "Wrist / hand", flags: ["wrist"], views: ["front", "back"] },
-  { id: "hip", label: "Hip / groin", flags: ["leglength"], views: ["front"], big: true },
-  { id: "glute", label: "Glute / butt", flags: ["leglength"], views: ["back"], big: true },
-  { id: "thigh-front", label: "Front of thigh", flags: ["knee"], views: ["front"], big: true },
-  { id: "thigh-back", label: "Back of thigh", flags: ["hamstring"], views: ["back"], big: true },
+  // torso, front
+  { id: "chest", label: "Chest", flags: [], patterns: ["horizontal-push", "incline-push", "chest-fly"], views: ["front"] },
+  { id: "abs", label: "Stomach / abs", flags: [], patterns: ["anti-extension"], views: ["front"], sided: false },
+  { id: "side", label: "Side of waist", flags: [], patterns: ["anti-lateral-flexion", "anti-rotation", "carry"], views: ["front"] },
+  // torso, back
+  { id: "upper-back", label: "Upper back / shoulder blade", flags: [], patterns: ["horizontal-pull", "rear-delt"], views: ["back"], big: true },
+  { id: "mid-back", label: "Mid back / lats", flags: [], patterns: ["vertical-pull", "horizontal-pull"], views: ["back"], big: true },
+  { id: "lower-back", label: "Lower back", flags: ["lowback"], views: ["back"], big: true },
+  // hips
+  { id: "hip", label: "Hip", flags: ["leglength"], views: ["front"], big: true },
+  { id: "groin", label: "Groin / inner thigh", flags: ["leglength"], patterns: ["adduction", "lunge-frontal"], views: ["front"], big: true },
+  { id: "glute", label: "Glute / butt", flags: ["leglength"], patterns: ["hip-extension"], views: ["back"], big: true },
+  // legs
+  { id: "thigh-front", label: "Front of thigh", flags: ["knee"], patterns: ["knee-extension"], views: ["front"], big: true },
+  { id: "thigh-back", label: "Back of thigh", flags: ["hamstring"], patterns: ["knee-flexion"], views: ["back"], big: true },
   { id: "knee", label: "Knee", flags: ["knee"], views: ["front", "back"], big: true },
-  { id: "calf", label: "Calf / shin", flags: [], views: ["front", "back"] },
-  { id: "ankle", label: "Ankle / foot", flags: [], views: ["front", "back"] },
+  { id: "shin", label: "Shin", flags: [], views: ["front"] },
+  { id: "calf", label: "Calf", flags: [], patterns: ["plantarflexion"], views: ["back"] },
+  { id: "ankle", label: "Ankle / foot", flags: [], patterns: ["plantarflexion"], views: ["front", "back"] },
 ];
+
+// A lift's flags as the gate reads them: the slot's hand-tagged flags plus its
+// movement pattern, so zones can hold lifts by what they do.
+export const patternFlag = (pattern) => `pattern:${pattern}`;
+export function liftFlags(slotFlags = [], movement = null) {
+  const out = [...(slotFlags || [])];
+  if (movement && movement.pattern) out.push(patternFlag(movement.pattern));
+  return out;
+}
 
 export function zoneById(id) {
   return ZONES.find((z) => z.id === id) || null;
@@ -126,13 +157,16 @@ export function injuryPhrase(inj) {
 }
 
 // The flags an injury gates: its own, if it has them (a migrated tracker can
-// carry the old gate's), else the union of its areas' zone flags.
+// carry the old gate's), else the union of its areas' zone flags and the
+// movement patterns that load them.
 export function injuryFlags(inj) {
   if (inj && Array.isArray(inj.flags)) return inj.flags;
   const out = new Set();
   for (const a of injuryAreas(inj)) {
     const z = zoneById(a.zone);
-    if (z) z.flags.forEach((f) => out.add(f));
+    if (!z) continue;
+    z.flags.forEach((f) => out.add(f));
+    (z.patterns || []).forEach((p) => out.add(patternFlag(p)));
   }
   return [...out];
 }

@@ -684,40 +684,123 @@ textarea.input { resize: vertical; }
 .picker-more { padding: 8px 6px; }
 .log-line.skipped { opacity: .75; }
 
-/* ---- Injuries: check-in list + body picker ---------------------------------- */
-.injury-row.angry .slider-val { color: var(--danger); }
-.injury-row .injury-status { color: var(--danger); font-weight: 600; margin: 4px 0 0; }
-.injury-row .injury-status:empty { display: none; }
-.injury-row .link-btn { margin-top: 4px; padding: 6px 0; }
-.chronic-badge {
-  display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px;
-  border: 1px solid var(--line); color: var(--muted); font-weight: 600; vertical-align: middle;
-}
-.add-injury { margin: 10px 0 4px; }
-.checkin-sub { margin-top: 14px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.fade-ask {
-  margin: 8px 0; padding: 10px 12px; border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--good) 10%, transparent);
-  border: 1px solid color-mix(in srgb, var(--good) 35%, transparent);
-}
-.fade-ask p { margin: 0 0 8px; }
-.fade-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.chip-btn.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+/* ---- Injuries: check-in list + body picker ----------------------------------
+   Calm by default: the score is plain text, coral only appears when something
+   is actually flared. One slider component everywhere in the check-in. */
+:root { --body-base: #e9ecf1; --body-zone: #d9dee6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --body-base: #232731; --body-zone: #313643; } }
+:root[data-theme="dark"] { --body-base: #232731; --body-zone: #313643; }
 
-.injury-picker { max-height: 92vh; overflow-y: auto; }
-.picker-seg { display: flex; margin: 6px auto 4px; width: max-content; }
-.picker-pick { font-weight: 700; font-size: 17px; text-align: center; margin: 4px 0 8px; }
-.body-figure { display: block; width: 100%; max-width: 240px; height: auto; margin: 0 auto; touch-action: manipulation; }
-.body-shape { fill: var(--bg-elev); stroke: var(--line); stroke-width: 2; }
-.body-limb { fill: none; stroke: var(--line); stroke-linecap: round; stroke-linejoin: round; }
-.body-limb.arm { stroke-width: 15; }
-.body-limb.leg { stroke-width: 22; }
-.body-side { fill: var(--muted); font-size: 12px; font-weight: 700; }
-.body-zone {
-  fill: color-mix(in srgb, var(--accent) 12%, transparent);
-  stroke: color-mix(in srgb, var(--accent) 55%, transparent); stroke-width: 1.5; stroke-dasharray: 3 2;
-  cursor: pointer; -webkit-tap-highlight-color: transparent;
+/* The score slider: thin track filled to the value, white thumb, 44px to grab. */
+.score-slider {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 36px; margin: 2px 0 0;
+  background: transparent; cursor: pointer; --v: 0;
 }
-.body-zone.has { fill: color-mix(in srgb, var(--warn) 35%, transparent); stroke: var(--warn); stroke-dasharray: none; }
-.body-zone.sel { fill: color-mix(in srgb, var(--accent) 65%, transparent); stroke: var(--accent); stroke-dasharray: none; stroke-width: 2.5; }
-.body-zone:focus { outline: none; stroke-width: 3; }
+.score-slider::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 3px;
+  background: linear-gradient(var(--fill, var(--muted)) 0 0) 0 / calc(var(--v) * 10%) 100% no-repeat, var(--line);
+}
+.score-slider::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+.score-slider::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--fill, var(--muted)); }
+.score-slider::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%;
+  background: #fff; border: 1px solid color-mix(in srgb, var(--text) 15%, transparent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+}
+.score-slider::-moz-range-thumb {
+  width: 24px; height: 24px; border-radius: 50%; background: #fff;
+  border: 1px solid color-mix(in srgb, var(--text) 15%, transparent); box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+}
+.score-slider:focus-visible { outline: 2px solid var(--accent2); outline-offset: 2px; border-radius: 8px; }
+
+.checkin-head { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 0 2px; }
+.checkin-head.readiness { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+.checkin-sub { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+
+.checkin-row { padding: 10px 0 4px; border-bottom: 1px solid var(--line); }
+.checkin-row:last-of-type { border-bottom: none; }
+.row-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.row-name {
+  font-size: 16px; font-weight: 600; color: var(--text); background: none; border: 0; padding: 0;
+  font-family: inherit; text-align: left; cursor: pointer; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+span.row-name { cursor: default; }
+.row-spacer { flex: 1; }
+.row-note { margin: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.checkin-row .slider-val { font-size: 17px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; min-width: 22px; text-align: right; }
+.row-edit { width: 36px; height: 36px; margin-right: -8px; font-size: 18px; color: var(--muted); background: none; border: 0; }
+.row-edit[aria-expanded="true"] { color: var(--text); }
+
+.chronic-badge {
+  flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  padding: 2px 6px; border-radius: 6px; color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+.hold-pill { display: none; flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: .04em;
+  background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.injury-row.angry { box-shadow: inset 3px 0 0 var(--danger); padding-left: 10px; }
+.injury-row.angry .hold-pill { display: inline-block; }
+.injury-row.angry .slider-val { color: var(--danger); }
+.injury-row.angry .score-slider { --fill: var(--danger); }
+.injury-edit .drawer { margin: 4px 0 10px; }
+.hold-note { margin: 6px 0 0; }
+
+.add-injury { margin: 10px 0 0; border-style: dashed; color: var(--muted); }
+
+.fade-ask {
+  margin: 10px 0 2px; padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--bg-elev); border: 1px solid var(--line);
+}
+.fade-ask p { margin: 0; display: flex; align-items: center; gap: 8px; }
+.fade-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--good); flex: none; }
+.fade-actions { display: flex; gap: 8px; margin-top: 8px; }
+.fade-actions .btn { flex: 1; }
+.good-text { color: var(--good) !important; }
+
+/* The picker */
+.injury-picker { padding: 0; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; }
+.picker-body { padding: 18px 18px 8px; overflow-y: auto; flex: 1; }
+.picker-title { font-size: 18px; margin: 0 0 8px; }
+.picker-label { margin: 4px 0; }
+.picker-seg { display: flex; width: max-content; margin: 10px auto 0; padding: 3px; border-radius: 10px; background: var(--line); }
+.picker-seg-btn {
+  min-width: 92px; padding: 7px 16px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--muted); font: inherit; font-weight: 600; cursor: pointer;
+}
+.picker-seg-btn.active { background: var(--card); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.picker-readout { text-align: center; font-size: 15px; font-weight: 600; margin: 10px 0 2px; min-height: 20px; color: var(--text); }
+.body-figure { display: block; width: min(56vw, 220px); height: auto; margin: 0 auto; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.body-base { fill: var(--body-base); }
+.body-zone {
+  fill: var(--body-zone); stroke: var(--card); stroke-width: 1.5; stroke-linejoin: round;
+  cursor: pointer; transition: fill .12s; -webkit-tap-highlight-color: transparent;
+}
+.body-zone:active { fill: color-mix(in srgb, var(--accent) 25%, var(--body-zone)); }
+.body-zone.has { fill: color-mix(in srgb, var(--warn) 40%, var(--body-zone)); }
+.body-zone.sel { fill: var(--accent); }
+.body-zone:focus { outline: none; }
+.body-zone:focus-visible { stroke: var(--accent2); stroke-width: 2.5; }
+.body-side { fill: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .06em; }
+
+.picked-areas { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 12px 0 4px; }
+.area-chip {
+  display: inline-flex; align-items: center; gap: 2px; padding: 4px 2px 4px 12px; border-radius: 999px;
+  font-size: 14px; font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--text);
+}
+.area-x { width: 28px; height: 28px; border: 0; background: none; color: var(--text); opacity: .55; font-size: 18px; line-height: 1; cursor: pointer; }
+.callout {
+  margin: 10px 0 0; padding: 8px 10px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500;
+  background: color-mix(in srgb, var(--accent2) 10%, transparent); color: var(--text);
+}
+.callout.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: #7a5000; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .callout.warn { color: var(--warn); } }
+:root[data-theme="dark"] .callout.warn { color: var(--warn); }
+.picker-note { width: 100%; margin-top: 12px; }
+.picker-toggle { margin: 6px 0 4px; }
+.picker-actions {
+  display: flex; gap: 10px; justify-content: flex-end; padding: 12px 18px calc(12px + var(--safe-b));
+  border-top: 1px solid var(--line); background: var(--card);
+}
+.picker-actions .btn.primary { flex: 1; }
+.picker-actions .btn.primary:disabled { opacity: .45; }
