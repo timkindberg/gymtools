@@ -26,8 +26,11 @@ to your home screen.
   rather than resetting to the home screen. Routes older than 12h go stale, an
   in-progress workout never does, and Settings / the coach report aren't
   restored.
-- **Guided sessions** — a quick check-in first: your **active injuries**, each
-  with today's 0–10, then energy and sleep. Add one by tapping where it hurts
+- **Guided sessions** — an optional **check-in** sits at the top of the lift
+  list like any other slot: ignore it and each injury stands at its usual
+  level (a flared one still holds its lifts), or tap it to rate your **active
+  injuries** 0–10 and your energy and sleep. Only what you actually rate is
+  saved as data. Add one by tapping where it hurts
   on a front/back muscle-map outline (23 plain-language zones, from biceps to
   shin, that hold the lifts that load them; tap more than one spot
   when they hurt together, like the QL and the glute; optional note like "QL"), or with **🩹 tweaked** on the exercise where it

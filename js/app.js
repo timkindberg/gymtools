@@ -321,22 +321,15 @@ route("session", () => {
     }}),
   ]));
 
-  // Symptom check gate
-  if (!draft.symptomsDone) {
-    view.appendChild(symptomCheck(draft));
-    render(view);
-    return;
-  }
-
   // Warmup accordion
   view.appendChild(collapsible("🔥 Warm-up (~8 min)", day.warmup.map(warmItem), false));
 
   // Symptom-aware banner
-  const checkin = store.checkinFor(draft);
+  const checkin = store.liveCheckin(draft);
   const alerts = symptomAlerts(checkin, [...day.exercises, ...(draft.extras || [])]);
   if (alerts.length) {
     view.appendChild(el("div.card.alert", {}, [
-      el("strong", { text: "⚠️ Heads-up based on today's check-in" }),
+      el("strong", { text: draft.symptomsDone ? "⚠️ Heads-up based on today's check-in" : "⚠️ Heads-up based on your usual levels" }),
       el("ul", {}, alerts.map((a) => el("li", { text: a }))),
     ]));
   }
@@ -365,6 +358,9 @@ route("session", () => {
   const activeGroup = activeGroupIndex(groups, draft);
 
   view.appendChild(sessionProgress(draft, groups, activeGroup));
+  // The check-in rides at the top of the stack like a lift: open it to rate
+  // today, or ignore it and the usual levels stand.
+  view.appendChild(activeGroup === -1 ? checkinCard(draft, groups) : checkinSlot(draft));
   groups.forEach((group, gi) => {
     if (gi === activeGroup) {
       // A ⇄ superset opens as a unit: alternating between two lifts is the whole
@@ -432,15 +428,51 @@ function scoreSlider(value, { onChange, label = "" }) {
   return { out, slider };
 }
 
-function symptomCheck(draft) {
+const CHECKIN_ID = "checkin";
+
+// The collapsed check-in row. Rated: what's up today. Not rated: that the
+// usual levels are standing in — and if any of those is holding load, say so,
+// because it changes the numbers below without being opened.
+function checkinSlot(draft) {
+  const live = store.liveCheckin(draft);
+  const holding = live.injuries.filter((i) => i.score >= i.holdAt);
+  let summary;
+  if (draft.symptomsDone) {
+    const up = live.injuries.filter((i) => i.score > 0).sort((a, b) => b.score - a.score)
+      .map((i) => `${i.name} ${i.score}`);
+    summary = up.length ? up.join(" · ") : "All quiet";
+  } else {
+    summary = "Optional · tap to rate today";
+  }
+  const row = el("div.stack-row.checkin-slot" + (draft.symptomsDone ? ".rated" : ""), {
+    role: "button", tabindex: 0, "aria-label": "Open the check-in",
+    onclick: () => { draft.activeId = CHECKIN_ID; store.saveDraft(draft); navigate("session"); },
+  }, [
+    el("span.checkin-icon", { text: draft.symptomsDone ? "✓" : "🩺" }),
+    el("span.checkin-slot-text", {}, [
+      el("span.checkin-slot-title", { text: "Check-in" }),
+      el("span.checkin-slot-sub", { text: summary }),
+    ]),
+    holding.length ? el("span.pill.hold-pill.on", { text: `${holding.length} holding` }) : null,
+    el("span.checkin-chev", { text: "›" }),
+  ]);
+  row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); row.click(); } });
+  return row;
+}
+
+// The open check-in. Rows start at the usual level without writing it down;
+// moving a slider, or tapping Done, is what makes it today's rating.
+function checkinCard(draft, groups) {
   draft.symptoms = draft.symptoms || {};
   draft.injuries = draft.injuries || {};
   const defaults = store.checkinDefaults();
-  for (const [id, v] of Object.entries(defaults)) if (draft.injuries[id] == null) draft.injuries[id] = v;
-  store.saveDraft(draft);
+  const scoreOf = (id) => draft.injuries[id] ?? defaults[id] ?? 0;
 
   const card = el("div.card.symptom-check");
-  card.appendChild(el("h2", { text: "Quick check-in" }));
+  card.appendChild(el("div.checkin-title", {}, [
+    el("h2", { text: "Check-in" }),
+    el("button.btn.ghost.small", { text: "Close", onclick: () => leave(false) }),
+  ]));
   card.appendChild(el("p.muted.small", { text: "Long-term injuries start at their usual level — only move what's different today." }));
 
   const active = store.getInjuries();
@@ -453,7 +485,7 @@ function symptomCheck(draft) {
   active.forEach((inj) => {
     // "Still bothering you?" sits right above the injury it's about.
     if (fading.has(inj.id)) card.appendChild(fadeAsk(inj, draft));
-    card.appendChild(injuryRow(inj, draft));
+    card.appendChild(injuryRow(inj, draft, scoreOf(inj.id)));
   });
   card.appendChild(el("button.btn.ghost.full.add-injury", { text: "＋ Add an injury", onclick: async () => {
     const picked = await injuryPicker({ title: "Where does it hurt?" });
@@ -463,7 +495,7 @@ function symptomCheck(draft) {
     store.saveDraft(draft);
     navigate("session");
   }}));
-  if (active.some((i) => (draft.injuries[i.id] ?? 0) >= holdAt(i))) {
+  if (active.some((i) => scoreOf(i.id) >= holdAt(i))) {
     card.appendChild(el("p.tiny.muted.hold-note", { text: "Holding load: the lifts that lean on that injury keep last session's weight today." }));
   }
 
@@ -472,17 +504,23 @@ function symptomCheck(draft) {
     el("span.tiny.muted", { text: "0 poor · 10 great" }),
   ]));
   SYMPTOMS.forEach((s) => {
-    const val = draft.symptoms[s.id] != null ? draft.symptoms[s.id] : 7;
-    draft.symptoms[s.id] = val;
+    const val = draft.symptoms[s.id] ?? store.READINESS_DEFAULT;
     const { out, slider } = scoreSlider(val, { label: s.label, onChange: (v) => { draft.symptoms[s.id] = v; store.saveDraft(draft); } });
     card.appendChild(el("div.slider-row.checkin-row", {}, [
       el("div.row-head", {}, [el("span.row-name", { text: s.label }), el("span.row-spacer"), out]),
       slider,
     ]));
   });
-  card.appendChild(el("button.btn.primary.big.full", { text: "Start lifting →", onclick: () => {
-    draft.symptomsDone = true; store.saveDraft(draft); navigate("session");
-  }}));
+  card.appendChild(el("button.btn.primary.big.full", { text: "Done — on to the lifts ›", onclick: () => leave(true) }));
+
+  // Done confirms every row as shown; Close keeps only what was moved.
+  function leave(done) {
+    if (done) draft.symptomsDone = true;
+    const next = groups.find((g) => !groupDone(draft, g)) || groups[0];
+    draft.activeId = next ? next[0].exDef.id : null;
+    store.saveDraft(draft);
+    navigate("session");
+  }
   return card;
 }
 
@@ -501,8 +539,7 @@ function fadeAsk(inj, draft) {
 
 // One injury in the check-in: one head line (name, tags, score, ⋯), the note,
 // the slider. Flared shows as a tag and a bar on the left, not a sentence.
-function injuryRow(inj, draft) {
-  const val = draft.injuries[inj.id] ?? 0;
+function injuryRow(inj, draft, val = draft.injuries[inj.id] ?? 0) {
   const pill = el("span.pill.hold-pill", { text: inj.chronic ? "Angry" : "Flared" });
   const paint = (v) => row.classList.toggle("angry", v >= holdAt(inj));
   const { out, slider } = scoreSlider(val, { label: injuryName(inj), onChange: (v) => { draft.injuries[inj.id] = v; store.saveDraft(draft); paint(v); } });
@@ -822,6 +859,26 @@ function injuryPicker({ title }) {
   });
 }
 
+function watchMetricsCard(draft) {
+  draft.metrics = draft.metrics || {};
+  const card = el("details.card.collapsible");
+  card.appendChild(el("summary", { text: "⌚ Apple Watch numbers (optional)" }));
+  const grid = el("div.metrics-grid");
+  WATCH_METRICS.forEach((m) => {
+    grid.appendChild(el("label.metric-field", {}, [
+      el("span.field-label", { text: `${m.label} (${m.unit})` }),
+      el("input.input", {
+        type: "number", inputmode: "numeric", placeholder: m.placeholder,
+        value: draft.metrics[m.id] ?? "",
+        oninput: (e) => { draft.metrics[m.id] = e.target.value === "" ? null : Number(e.target.value); store.saveDraft(draft); },
+      }),
+    ]));
+  });
+  card.appendChild(grid);
+  card.appendChild(el("p.muted.tiny", { text: "Glance at your Watch after the session and punch these in — they'll chart over time on the Progress tab." }));
+  return card;
+}
+
 // What to do about each injury that's over its hold line today, and which of
 // today's lifts it holds. Injury management only — no migraine/fatigue
 // coddling (Tim trains through those).
@@ -947,6 +1004,7 @@ const groupDone = (draft, group) => group.every(({ exDef }) => {
 // Where to open: the athlete's last choice if it's still in this day, otherwise
 // the first group with work left, otherwise the last one.
 function activeGroupIndex(groups, draft) {
+  if (draft.activeId === CHECKIN_ID) return -1; // the check-in is open
   if (draft.activeId) {
     const i = groups.findIndex((g) => g.some(({ exDef }) => exDef.id === draft.activeId));
     if (i >= 0) return i;
@@ -967,7 +1025,7 @@ function sessionProgress(draft, groups, activeGroup) {
   const done = groups.filter((g) => groupDone(draft, g)).length;
   const pct = groups.length ? Math.round((done / groups.length) * 100) : 0;
   return el("div.session-progress", {}, [
-    el("span.tiny.muted", { text: `Lift ${activeGroup + 1} of ${groups.length}` }),
+    el("span.tiny.muted", { text: activeGroup < 0 ? "Check-in" : `Lift ${activeGroup + 1} of ${groups.length}` }),
     el("span.prog-track", {}, [el("span.prog-fill", { style: `width:${pct}%` })]),
     el("span.tiny.muted", { text: `${done} done` }),
   ]);
@@ -987,7 +1045,7 @@ function collapsedExercise(exDef, draft, groups, gi) {
   // Done → what you actually did. Not done → what it's going to ask for.
   const logged = (entry && store.loggedSets(entry.sets)) || [];
   const sugg = complete || isCustomMovement(movementId) ? null : store.suggestion(movementId, prescription, {
-    symptoms: store.checkinFor(draft), flags: exDef.flags || [],
+    symptoms: store.liveCheckin(draft), flags: exDef.flags || [],
   });
   const load = complete
     ? topWorkingLoad(logged, movement)
@@ -1113,7 +1171,7 @@ function exerciseCard(exDef, draft, idx, session = {}) {
   // lift leans on feel today, and whether the calendar says deload (#7, #8).
   const custom = isCustomMovement(movementId);
   const sugg = custom ? null : store.suggestion(movementId, prescription, {
-    symptoms: session.symptoms || store.checkinFor(draft),
+    symptoms: session.symptoms || store.liveCheckin(draft),
     flags: exDef.flags || [],
     scheduledDeload: !!session.deload,
   });
@@ -1841,8 +1899,7 @@ async function finishSession(draft, day) {
     completedAt: new Date().toISOString(),
     dayId: draft.dayId,
     dayName: draft.dayName,
-    symptoms: draft.symptoms,
-    injuries: draft.injuries || {},
+    ...store.checkinRecord(draft),
     metrics: draft.metrics || {},
     entries: draft.entries.map((e) => {
       const movementId = e.variant || e.movementId;

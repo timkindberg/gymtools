@@ -290,3 +290,41 @@ test("arm and back zones hold lifts by what they do, not only by hand-tagged fla
   const t = store.checkinFor({ injuries: { [tri.id]: 5 } });
   assert.ok(symptomGate(["pattern:" + getMovement("barbell-bench-press").pattern], t), "a sore triceps holds the bench");
 });
+
+// ---- The check-in is optional: a slot at the top of the session ----------------
+
+test("unrated, the usual levels still steer the engine — the flared QL holds the deadlift", () => {
+  fresh();
+  const draft = { symptoms: {}, injuries: {}, symptomsDone: false };
+  const live = store.liveCheckin(draft);
+  const ql = live.injuries.find((i) => i.id === "lowback-left");
+  assert.equal(ql.score, 4);
+  assert.ok(symptomGate(findExercise("b1").flags, live), "deadlift holds without a check-in");
+  assert.equal(live.energy, undefined, "readiness is unknown, so the empty-tank hold can't fire");
+});
+
+test("an ignored check-in saves nothing; Close keeps only what moved; Done confirms every row", () => {
+  fresh();
+  assert.deepEqual(store.checkinRecord({ symptoms: {}, injuries: {} }), { injuries: {}, symptoms: {}, checkin: "skipped" });
+
+  const partial = store.checkinRecord({ symptoms: {}, injuries: { "lowback-left": 6 } });
+  assert.deepEqual(partial.injuries, { "lowback-left": 6 });
+  assert.equal(partial.checkin, "partial");
+
+  const done = store.checkinRecord({ symptoms: { sleep: 4 }, injuries: { "lowback-left": 6 }, symptomsDone: true });
+  assert.equal(done.checkin, "done");
+  assert.equal(done.injuries["lowback-left"], 6);
+  assert.equal(done.injuries["knee-right"], 1, "untouched rows confirmed at their usual level");
+  assert.deepEqual(done.symptoms, { energy: 7, sleep: 4 });
+});
+
+test("skipped check-ins don't count as quiet days toward fading an injury", () => {
+  fresh();
+  logScores({ "wrist-left": 1 }, daysAgo(17));
+  // Two weeks of workouts with the check-in ignored: no scores recorded.
+  for (const d of [12, 8, 3]) {
+    store.addSession({ date: daysAgo(d), dayId: "A", dayName: "Day A", ...store.checkinRecord({ symptoms: {}, injuries: {} }), metrics: {}, notes: "", entries: [] });
+  }
+  assert.equal(store.injuryHistory("wrist-left").length, 1, "only the rated session is history");
+  assert.ok(!store.injuriesToFade().some((i) => i.id === "wrist-left"), "one rating 17 days ago is not two quiet weeks");
+});

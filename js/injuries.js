@@ -200,12 +200,16 @@ export function prefillScore(inj, scores = []) {
 export function fadeDue(inj, scores = [], now = Date.now()) {
   if (!inj || inj.chronic || inj.archivedAt) return false;
   if (!scores.length || Number(scores[scores.length - 1].score) > FADE_MAX) return false;
-  let runStart = null;
+  // The check-in is optional, so a gap is just a day he didn't rate it: the
+  // quiet run needs two ratings, the latest within the last week.
+  if (now - new Date(scores[scores.length - 1].date).getTime() > 7 * DAY_MS) return false;
+  let runStart = null, runLen = 0;
   for (let i = scores.length - 1; i >= 0; i--) {
     if (Number(scores[i].score) > FADE_MAX) break;
     runStart = scores[i].date;
+    runLen++;
   }
-  if (runStart == null) return false;
+  if (runStart == null || runLen < 2) return false;
   const quietFor = now - new Date(runStart).getTime();
   if (quietFor < FADE_DAYS * DAY_MS) return false;
   if (inj.keptAt && now - new Date(inj.keptAt).getTime() < FADE_DAYS * DAY_MS) return false;

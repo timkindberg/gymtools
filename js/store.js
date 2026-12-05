@@ -1346,6 +1346,36 @@ export function checkinFor(source) {
   return { energy: sym.energy, sleep: sym.sleep, injuries };
 }
 
+// The check-in is optional: a slot at the top of the session he can open or
+// ignore. Until he rates something, every injury stands at its usual level
+// (checkinDefaults) — so a flared QL still holds the deadlift on a day he
+// didn't bother — and energy/sleep are simply unknown.
+export const READINESS_DEFAULT = 7;
+
+// What the engine reads during a workout: his taps over the usual levels.
+export function liveCheckin(draft) {
+  if (!draft) return null;
+  return checkinFor({
+    symptoms: draft.symptoms || {},
+    injuries: { ...checkinDefaults(), ...(draft.injuries || {}) },
+  });
+}
+
+// What a finished session keeps. Only what he actually rated is data: an
+// assumed "usual level" saved as a score would count toward the two quiet
+// weeks that fade an injury, and flatten its chart. Finishing the check-in
+// ("Done") confirms every row as shown, the way the old gate did.
+export function checkinRecord(draft) {
+  const touchedInj = { ...((draft && draft.injuries) || {}) };
+  const touchedSym = { ...((draft && draft.symptoms) || {}) };
+  if (!draft || !draft.symptomsDone) {
+    return { injuries: touchedInj, symptoms: touchedSym, checkin: Object.keys(touchedInj).length || Object.keys(touchedSym).length ? "partial" : "skipped" };
+  }
+  const injuries = { ...checkinDefaults(), ...touchedInj };
+  const symptoms = { energy: READINESS_DEFAULT, sleep: READINESS_DEFAULT, ...touchedSym };
+  return { injuries, symptoms, checkin: "done" };
+}
+
 // ---- Symptom trend ---------------------------------------------------------
 export function symptomHistory(symptomId) {
   return getSessions().slice().reverse()

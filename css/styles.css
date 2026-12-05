@@ -804,3 +804,17 @@ span.row-name { cursor: default; }
 }
 .picker-actions .btn.primary { flex: 1; }
 .picker-actions .btn.primary:disabled { opacity: .45; }
+
+/* The check-in as the first slot in the session stack */
+.checkin-slot { gap: 12px; }
+.checkin-icon {
+  flex: none; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font-size: 15px; background: color-mix(in srgb, var(--accent2) 12%, transparent);
+}
+.checkin-slot.rated .checkin-icon { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); font-weight: 800; }
+.checkin-slot-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.checkin-slot-title { font-size: 14px; font-weight: 600; }
+.checkin-slot-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hold-pill.on { display: inline-block; }
+.checkin-chev { flex: none; color: var(--muted); font-size: 20px; line-height: 1; }
+.checkin-title { display: flex; justify-content: space-between; align-items: center; }

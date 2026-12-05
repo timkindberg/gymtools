@@ -25,6 +25,14 @@ have kept asking for a score forever.
   every curl and pull, and a sore triceps every press and pushdown, including
   whatever 🎲 swapped in, without tagging each slot. The engine gets a lift's
   pattern as one more flag (`pattern:elbow-flexion`).
+- **The check-in is optional**, not a gate. It's the first row of the
+  session's lift stack. Ignored, every injury stands at its usual level for
+  the engine, so a flared QL still holds the deadlift, but nothing is saved:
+  an assumed level isn't a rating, and it must not count toward the two
+  quiet weeks that fade an injury. "Done" confirms every row as shown, and
+  "Close" keeps only what was moved. Sessions record `checkin: done | partial
+  | skipped`. The fade question now needs two quiet ratings, the latest
+  within a week.
 - **One injury, several areas.** The QL and the glute hurting together, or
   the neck and the shoulder blade, are one injury with one score. Tap each
   spot. Tapping both sides of a zone makes it "both". Its flags are the union
