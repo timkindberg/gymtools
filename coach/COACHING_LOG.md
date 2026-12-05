@@ -5,6 +5,70 @@ thread. Newest entries at the top. When you change `js/program.js`, add an entry
 
 ---
 
+## 2026-12-04 — Injuries become a list; the left QL gets a flag
+
+The fixed check-in sliders (right knee, right-side tightness, right shoulder,
+left wrist/forearm, neck) froze the body at the injuries he had on day one. A
+left QL strain, still flared, had nowhere to go, and a healed injury would
+have kept asking for a score forever.
+
+- **The check-in is a list of active injuries**, each scored 0–10 on the day,
+  then energy and sleep as before. Add one by tapping a front/back body outline
+  (15 plain-language zones, `js/injuries.js` `ZONES`), then left/right, with an
+  optional note ("QL").
+- **23 zones** (`js/injuries.js` `ZONES`), in everyday words: neck, top of
+  shoulder/trap, shoulder, biceps, triceps, elbow, forearm, wrist/hand, chest,
+  stomach, side of waist, upper back, mid back/lats, lower back, hip,
+  groin/inner thigh, glute, front and back of thigh, knee, shin, calf,
+  ankle/foot. Besides the program's hand-tagged flags, a zone can name the
+  **movement patterns** that load it (from `movements.js`). A sore biceps holds
+  every curl and pull, and a sore triceps every press and pushdown, including
+  whatever 🎲 swapped in, without tagging each slot. The engine gets a lift's
+  pattern as one more flag (`pattern:elbow-flexion`).
+- **The check-in is optional**, not a gate. It's the first row of the
+  session's lift stack. Ignored, every injury stands at its usual level for
+  the engine, so a flared QL still holds the deadlift, but nothing is saved:
+  an assumed level isn't a rating, and it must not count toward the two
+  quiet weeks that fade an injury. "Done" confirms every row as shown, and
+  "Close" keeps only what was moved. Sessions record `checkin: done | partial
+  | skipped`. The fade question now needs two quiet ratings, the latest
+  within a week.
+- **One injury, several areas.** The QL and the glute hurting together, or
+  the neck and the shoulder blade, are one injury with one score. Tap each
+  spot. Tapping both sides of a zone makes it "both". Its flags are the union
+  of its zones' flags, so it holds every lift that loads any of them. It
+  counts toward the deload if any area is a big joint, and a flare-up matches
+  an archived injury on any shared area.
+- **🩹 tweaked** on every exercise card: the same picker, and the lift plus the
+  date become the injury's start. The lift also gets a pain flag, so it holds
+  next session.
+- **Chronic vs acute.** Chronic (knee, shoulder) never fades, pre-fills at its
+  usual level (median of the last six check-ins), and holds load at **4+**,
+  the old gates' line. Acute pre-fills at its last score and holds at **3+**.
+  That is stricter than before for the tightness tracker and the neck (both
+  were 5) and the wrist (was 4). Switch one to chronic if that's too
+  twitchy.
+- **Fade.** An acute injury at 0–1 for 14 days gets "Still bothering you?" on
+  the check-in. "No, healed" archives it. "Yes, keep it" restarts the clock.
+  Archived injuries keep their history, and picking the same spot again (or
+  tapping it under "Back again?") brings the old record back as a flare-up.
+- **New `lowback` flag** on the box squat, deadlift, suitcase carry,
+  single-arm DB row and single-leg RDL. The chest-supported row is left off on
+  purpose, because the pad is what spares the back.
+- **Migration (data v7):** every old slider score moved to its injury
+  (`STARTING_INJURIES` in `program.js`). Each injury is dated from its first
+  scored session. Knee and shoulder start chronic. Tightness keeps the old
+  gate's leg-length + hamstring flags. The left QL is added at 4, so it holds
+  the lumbar lifts until he rates it lower.
+- **Deload trigger** is the mean of "big" zone scores (knee, hip, shoulder,
+  back, thighs, glutes) across the week. On the migrated history that is
+  exactly the old knee/tightness/shoulder mean.
+
+Reviewer guidance: the coach report's **Injuries & recovery** section lists
+each injury with its latest score, average, recent trend, chronic/acute,
+where it started (and on which lift, if tweaked), and how often it has flared
+back. Recently healed ones are listed too.
+
 ## 2026-11-29 — Rebuild ramps instead of grinding back up
 
 Tim's read on his injury: he'd been pushing his max as hard as possible week

@@ -216,7 +216,7 @@ test("a flare on the joint a lift leans on holds the load for the day", () => {
     session("barbell-rdl", "2026-09-02T17:00:00Z", [[165, 8]], { prescription: repRange(5, 8) }),
   ];
   const flare = ask("barbell-rdl", repRange(5, 8), history, {
-    flags: findExercise("a1").flags, symptoms: { knee: 6, tightness: 1, shoulder: 0, energy: 7, sleep: 7 },
+    flags: findExercise("a1").flags, symptoms: checkin({ knee: 6, hip: 1, shoulder: 0 }),
   });
   assert.equal(flare.action, "repeat");
   assert.equal(flare.guard, "symptom");
@@ -224,15 +224,54 @@ test("a flare on the joint a lift leans on holds the load for the day", () => {
 
   // The same numbers on a good day top the range and add load.
   const fine = ask("barbell-rdl", repRange(5, 8), history, {
-    flags: findExercise("a1").flags, symptoms: { knee: 1, tightness: 1, shoulder: 0, energy: 7, sleep: 7 },
+    flags: findExercise("a1").flags, symptoms: checkin({ knee: 1, hip: 1, shoulder: 0 }),
   });
   assert.equal(fine.action, "increase");
 
   // A cranky shoulder doesn't hold the squat — only the lifts flagged for it.
-  assert.equal(symptomGate(["knee"], { shoulder: 8 }), null);
-  assert.equal(symptomGate(["shoulder"], { shoulder: 8 }).symptom, "shoulder");
+  assert.equal(symptomGate(["knee"], checkin({ shoulder: 8 })), null);
+  assert.equal(symptomGate(["shoulder"], checkin({ shoulder: 8 })).symptom, "shoulder");
   // An empty tank holds everything.
-  assert.equal(symptomGate([], { energy: 2 }).tank, true);
+  assert.equal(symptomGate([], { energy: 2, injuries: [] }).tank, true);
+});
+
+// A check-in in the store's shape (store.checkinFor). Knee and shoulder are
+// chronic (hold at 4), everything else acute (hold at 3).
+const INJ = {
+  knee: { label: "right knee", flags: ["knee"], chronic: true },
+  shoulder: { label: "right shoulder", flags: ["shoulder"], chronic: true },
+  hip: { label: "right hip / groin", flags: ["leglength", "hamstring"] },
+  wrist: { label: "left wrist / hand", flags: ["wrist"] },
+  lowback: { label: "left lower back", flags: ["lowback"] },
+};
+function checkin(scores, extra = {}) {
+  return {
+    energy: 7, sleep: 7, ...extra,
+    injuries: Object.entries(scores).map(([id, score]) => ({ id, score, chronic: false, ...INJ[id] })),
+  };
+}
+
+test("chronic injuries hold at 4, acute ones at 3", () => {
+  assert.equal(symptomGate(["knee"], checkin({ knee: 3 })), null, "a chronic knee at 3 is a normal day");
+  assert.equal(symptomGate(["knee"], checkin({ knee: 4 })).at, 4);
+  assert.equal(symptomGate(["lowback"], checkin({ lowback: 2 })), null);
+  const g = symptomGate(["lowback", "hamstring"], checkin({ lowback: 3 }));
+  assert.equal(g.at, 3);
+  assert.equal(g.label, "left lower back");
+  assert.equal(g.chronic, false);
+});
+
+test("several injuries on one lift: the one furthest over its line speaks", () => {
+  const g = symptomGate(["knee", "lowback", "hamstring"], checkin({ knee: 5, lowback: 6, hip: 3 }));
+  assert.equal(g.injury, "lowback");
+});
+
+test("a flared lower back holds the deadlift, not the bench", () => {
+  const history = [session("barbell-deadlift", "2026-09-02T17:00:00Z", [[225, 8]], { prescription: repRange(6, 8) })];
+  const dl = ask("barbell-deadlift", repRange(6, 8), history, { flags: findExercise("b1").flags, symptoms: checkin({ lowback: 5 }) });
+  assert.equal(dl.guard, "symptom");
+  assert.match(dl.note, /left lower back is at 5\/10/);
+  assert.equal(symptomGate(findExercise("a2").flags, checkin({ lowback: 9 })), null);
 });
 
 // ---- #8 stall detection and deload ------------------------------------------
@@ -504,9 +543,9 @@ test("missing RPE degrades to the reps-only reading, never to something worse", 
 });
 
 test("a sore left wrist holds the load on wrist-flagged lifts only", () => {
-  assert.equal(symptomGate(["wrist"], { wrist: 4 }).label, "left wrist");
-  assert.equal(symptomGate(["wrist"], { wrist: 3 }), null);
-  assert.equal(symptomGate(["knee"], { wrist: 9 }), null);
+  assert.equal(symptomGate(["wrist"], checkin({ wrist: 4 })).label, "left wrist / hand");
+  assert.equal(symptomGate(["wrist"], checkin({ wrist: 2 })), null);
+  assert.equal(symptomGate(["knee"], checkin({ wrist: 9 })), null);
 });
 
 // ---- RPE 10 is an instruction on some slots (2026-11-02) ---------------------

@@ -130,7 +130,7 @@ export const PROGRAM = {
       exercises: [
         ex({
           id: "a1", movement: "barbell-box-squat", name: "Barbell Box Squat", target: "Quads / glutes", start: 95,
-          sets: 4, prescription: repRange(5, 8), rpe: "8", rest: "2–3 min", flags: ["knee"], learn: true,
+          sets: 4, prescription: repRange(5, 8), rpe: "8", rest: "2–3 min", flags: ["knee", "lowback"], learn: true,
           why: "The box gives you a consistent depth target (keeping the knee out of the deep range it hates) and is the friendliest way to learn to squat under a bar. Load it up above the box.",
           cues: ["Set the box to just-above-parallel", "Sit back to the box under control, stay tight (don't flop)", "Knees track over toes", "Drive up through mid-foot, exhale"],
           techNote: "New to bar squats? Start with just the bar for 1–2 sessions to own the groove, then add weight. Use the rack's safety pins.",
@@ -233,7 +233,7 @@ export const PROGRAM = {
           // it (store.js v6). Squat, bench and deadlift are his anchors and stay
           // in every block. The RDL is a 🎲 away.
           id: "b1", movement: "barbell-deadlift", name: "Barbell Deadlift", target: "Hamstrings / glutes / back", start: 155,
-          sets: 3, prescription: repRange(6, 8), rpe: "7", rest: "2–3 min", flags: ["hamstring", "leglength", "posture"], learn: true,
+          sets: 3, prescription: repRange(6, 8), rpe: "7", rest: "2–3 min", flags: ["hamstring", "leglength", "posture", "lowback"], learn: true,
           why: "One of your three anchor lifts: it stays in every block. The biggest posterior-chain builder there is, and keeping the hips level on the way up is direct anti-tightening work for your right side. It's capped at RPE 7 on purpose: this lift punished you for grinding it, not for existing.",
           cues: ["Bar over the middle of your foot, about an inch from the shins", "Grip it, then drop the hips until the shins touch the bar, chest up", "Squeeze the bar off the floor: lats tight, slack out, THEN push the floor away", "Bar drags up the legs; hips and shoulders rise together", "Hips stay square, don't hike the right", "Stand tall at the top, don't lean back. Lower it the same way and reset on the floor each rep, no bouncing"],
           techNote: "Until 2026-11-09 this card showed Romanian-deadlift cues (soft knees, hips back) while you were pulling from the floor. Done together, that's a stiff-legged pull to the floor, where the low back takes over at the bottom: a likely part of the two right-side tweaks in September. Bend the knees and get the hips down at the start of each rep. Stop rule: any low-back sensation, the set is over, not the rep. Log it and drop 20 lb next session. Cranky back day? 🎲 to the Hex-Bar Deadlift (the load sits at your sides, much easier on the low back) or the Cable Pull-Through.",
@@ -308,7 +308,7 @@ export const PROGRAM = {
         }),
         ex({
           id: "b7", movement: "suitcase-carry", name: "Suitcase Carry (optional if time)", target: "Anti-lateral-flexion core", start: 50,
-          sets: 2, prescription: distanceRange(40, 40, { perSide: true }), rpe: "8", rest: "60s", flags: ["leglength", "posture", "wrist"],
+          sets: 2, prescription: distanceRange(40, 40, { perSide: true }), rpe: "8", rest: "60s", flags: ["leglength", "posture", "wrist", "lowback"],
           why: "Loading one side forces your trunk to stay level — the exact frontal-plane control your uneven pelvis needs. Go heavy.",
           cues: ["Stand tall, shoulders level", "Don't lean away from the weight", "Slow, even steps"],
           alternatives: ["suitcase-hold", "side-plank"],
@@ -380,7 +380,7 @@ export const PROGRAM = {
         }),
         ex({
           id: "c3", movement: "db-row-single-arm", name: "Single-Arm DB Row", target: "Unilateral back", start: 55,
-          sets: 3, prescription: repRange(10, 10, { perSide: true }), rpe: "9", rest: "60s", flags: ["posture", "leglength", "wrist"],
+          sets: 3, prescription: repRange(10, 10, { perSide: true }), rpe: "9", rest: "60s", flags: ["posture", "leglength", "wrist", "lowback"],
           why: "Evens out left/right back strength and reinforces posture. Braced on a bench so the low back stays safe.",
           cues: ["Flat back, brace a hand on the bench", "Pull to the hip", "Don't rotate the torso to cheat", "Hold the bell like a hook, not a fist — the back pulls, the hand just hangs on", "Left side first, and the right matches the left's reps"],
           techNote: "2026-09-25: the inside of your LEFT elbow hurts on this one (and the left wrist flagged on cable curls back in August). That's the forearm-flexor tendon, and Day C loads it five exercises running. Use lifting straps here while it settles — they take the squeeze off that tendon without taking the back work away. Any sharp pain at the inside of the elbow during a set, the set is over; still there in two weeks, get it looked at. It comes after the curls now (2026-11-04), so the biceps arrive tired: if the reps come in a little under last time, that's the order, not you going backwards. Monday and Wednesday already pull; this one's here for the left/right balance.",
@@ -388,7 +388,7 @@ export const PROGRAM = {
         }),
         ex({
           id: "c4", movement: "single-leg-db-rdl", name: "Single-Leg DB RDL", target: "Unilateral hinge / balance", start: 35,
-          sets: 3, prescription: repRange(8, 8, { perSide: true }), rpe: "8", rest: "60s", flags: ["hamstring", "leglength", "wrist"],
+          sets: 3, prescription: repRange(8, 8, { perSide: true }), rpe: "8", rest: "60s", flags: ["hamstring", "leglength", "wrist", "lowback"],
           why: "Loaded stretching for the right hamstring and glute plus a big balance and hip-control demand. Your hamstrings are tight whatever the heel lift is doing, so this one stays.",
           cues: ["Hinge on one leg, back leg reaches behind", "Hips stay level (don't let them open)", "Control beats load here"],
           techNote: "Your grip and shoulders give out before the hamstring does (2026-09-25) — that means the set is ending before the exercise has done its job. Straps. Let the arms hang long and loose; the shoulders aren't meant to be working here.",
@@ -424,17 +424,37 @@ export const PROGRAM = {
   ],
 };
 
-// Symptom trackers shown before each session. 0 = none/great, 10 = worst.
+// The two readiness sliders on every check-in. 10 = best. Injuries used to sit
+// here as fixed sliders too; they're a list now (injuries.js, STARTING_INJURIES
+// below), so a new one has somewhere to go and a healed one stops asking.
 export const SYMPTOMS = [
-  { id: "knee", label: "Right knee", hint: "Meniscus — any pain, catching, swelling?", invert: false },
-  { id: "tightness", label: "Right-side tightness", hint: "Hip / leg / back — how locked up is the right side today?", invert: false },
-  { id: "shoulder", label: "Right shoulder", hint: "Wear — pinch, ache, weakness?", invert: false },
-  // Added 2026-09-26: a long-running left-wrist problem he hadn't mentioned,
-  // now joined by the inside of the left elbow. One tracker for the forearm.
-  { id: "wrist", label: "Left wrist / forearm", hint: "Pinky side of the wrist, and the inside of the left elbow — pain gripping, curling, pressing?", invert: false },
-  { id: "neck", label: "Neck / headache", hint: "Right-side tension? (data only — won't change today's plan)", invert: false },
   { id: "energy", label: "Energy", hint: "How's the tank today? 10 = fully charged", invert: true },
   { id: "sleep", label: "Sleep", hint: "Last night. 10 = slept great", invert: true },
+];
+
+// The injuries he walked in with, as they stood when the check-in became a
+// list (2026-12-04). `legacy` is the old fixed slider each one replaces: every
+// score ever logged on it moves across, so the history is the same history.
+// Knee and shoulder are chronic — wear he lives with, sitting around 1 for
+// months. The tightness tracker keeps the old gate's flags (leg-length AND
+// hamstring), which no single zone has. The left QL is new: flared at the time
+// of the move, and the first injury the old sliders had no room for. The
+// lifts that load the low back carry the "lowback" flag above (box squat,
+// deadlift, suitcase carry, single-arm DB row, single-leg RDL); the
+// chest-supported row is left off on purpose — the pad is what spares it.
+export const STARTING_INJURIES = [
+  { id: "knee-right", legacy: "knee", zone: "knee", side: "right", chronic: true,
+    note: "Meniscus — only hurts at deep loaded flexion" },
+  { id: "tightness-right", legacy: "tightness", zone: "hip", side: "right", chronic: false,
+    flags: ["leglength", "hamstring"], note: "Right-side tightness (leg length) — hip, leg, back" },
+  { id: "shoulder-right", legacy: "shoulder", zone: "shoulder", side: "right", chronic: true,
+    note: "Wear — the upright row is the aggravator" },
+  { id: "wrist-left", legacy: "wrist", zone: "wrist", side: "left", chronic: false,
+    note: "Pinky side of the wrist, and the inside of the left elbow" },
+  { id: "neck", legacy: "neck", zone: "neck", side: null, chronic: false,
+    note: "Right-side tension / headache" },
+  { id: "lowback-left", zone: "lower-back", side: "left", chronic: false, initial: 4,
+    note: "QL" },
 ];
 
 // Optional post-workout metrics you read off your Apple Watch and punch in.
@@ -445,7 +465,7 @@ export const WATCH_METRICS = [
   { id: "activeCal", label: "Active cal", unit: "kcal", placeholder: "380" },
 ];
 
-// Map a symptom id to the exercise flags it should warn about.
+// How each exercise flag reads on the card.
 export const FLAG_LABELS = {
   knee: "knee-sensitive",
   shoulder: "shoulder-sensitive",
@@ -454,6 +474,7 @@ export const FLAG_LABELS = {
   posture: "posture",
   leglength: "leg-length / asymmetry",
   wrist: "wrist/grip-sensitive",
+  lowback: "lower-back",
 };
 
 // The rotation: which day template to run on the Nth workout.

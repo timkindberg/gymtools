@@ -78,7 +78,7 @@ test("a flare day on the check-in holds the step instead of stepping up", () => 
   const h = newestFirst(sess(W1, 135));
   const r = rampPrescription({
     ramp: RAMP, movement: SQUAT, history: h, today: W2,
-    flags: ["knee"], symptoms: { knee: 6 },
+    flags: ["knee"], symptoms: { injuries: [{ id: "knee-right", label: "right knee", flags: ["knee"], score: 6, chronic: true }] },
   });
   assert.equal(r.weight, 135);
   assert.equal(r.ramp.hold, true);

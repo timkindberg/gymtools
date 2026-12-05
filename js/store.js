@@ -14,7 +14,8 @@ import {
   nextPrescription, seedPrescription, summarize, stallState, warmupRamp,
   rampPrescription, rampState, rampSchedule, resetFrom, canRamp, RESET_DEFAULTS, RAMP_MAX_WEEKS,
 } from "./engine.js";
-import { allExercises, findExercise, PROGRAM, GOALS } from "./program.js";
+import { allExercises, findExercise, PROGRAM, GOALS, STARTING_INJURIES } from "./program.js";
+import { zoneById, injuryName, injuryPhrase, injuryFlags, injuryAreas, injuryIsBig, normalizeAreas, areaKey, prefillScore, fadeDue, holdAt, liftFlags } from "./injuries.js";
 import { goalProgress, weeksProgress, repEquivalents } from "./goals.js";
 
 const KEY = "gymtools.v1";
@@ -22,7 +23,7 @@ const DRAFT_KEY = "gymtools.draft.v1";
 
 // Bump when the shape of a stored session changes, and add a step to
 // MIGRATIONS. Steps run in order, are idempotent, and never drop data.
-export const DATA_VERSION = 6;
+export const DATA_VERSION = 7;
 
 const DEFAULT_DATA = {
   version: DATA_VERSION,
@@ -40,6 +41,10 @@ const DEFAULT_DATA = {
   // time. This is the learning signal: a movement the review keeps pushing up
   // is a movement the engine is consistently undershooting.
   overrideLog: [],
+  // Injuries, active and archived (injuries.js). Each session stores today's
+  // score per injury as session.injuries = { [injuryId]: 0..10 }; the record
+  // here is what the id means. Archived ones stay, so their history does too.
+  injuries: [],
   settings: {
     restTimerDefault: 90, // seconds
     sound: true,
@@ -58,7 +63,7 @@ export function load() {
   if (cache) return cache;
   try {
     const raw = localStorage.getItem(KEY);
-    cache = raw ? migrate(JSON.parse(raw)) : clone(DEFAULT_DATA);
+    cache = migrate(raw ? JSON.parse(raw) : { version: DATA_VERSION });
   } catch (e) {
     console.error("Failed to load data, starting fresh", e);
     cache = clone(DEFAULT_DATA);
@@ -198,12 +203,49 @@ function migrateDeadliftRefile(data) {
   }
 }
 
+// v7: the fixed symptom sliders become a list of injuries. Each old slider's
+// scores move from session.symptoms[key] to session.injuries[injuryId], and the
+// injury's start date is the first session that scored it. Energy and sleep
+// stay where they were. Nothing is dropped: the scores move, they don't vanish.
+const LEGACY_INJURY = Object.freeze(Object.fromEntries(
+  STARTING_INJURIES.filter((i) => i.legacy).map((i) => [i.legacy, i.id])));
+
+function moveLegacyScores(obj) {
+  if (!obj || !obj.symptoms) return;
+  for (const [key, id] of Object.entries(LEGACY_INJURY)) {
+    if (obj.symptoms[key] == null) continue;
+    obj.injuries = obj.injuries || {};
+    if (obj.injuries[id] == null) obj.injuries[id] = Number(obj.symptoms[key]);
+    delete obj.symptoms[key];
+  }
+}
+
+function migrateInjuries(data) {
+  for (const s of data.sessions || []) moveLegacyScores(s);
+}
+
+// The starting list, dated from the history it inherits.
+function seedInjuries(sessions = []) {
+  const now = new Date().toISOString();
+  const sorted = sessions.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
+  return STARTING_INJURIES.map(({ legacy, ...inj }) => {
+    const first = sorted.find((s) => s.injuries && s.injuries[inj.id] != null);
+    return {
+      ...clone(inj),
+      started: { date: first ? first.date : now },
+      archivedAt: null,
+      log: [{ date: now, event: legacy ? "migrated" : "added", ...(legacy ? { from: legacy } : {}) }],
+    };
+  });
+}
+
 const MIGRATIONS = [
   migrateEntriesToMovements, // → 2
   migrateSetRoles,           // → 3
   migrateTypedMeasures,      // → 4
   migrateStampPrescriptions, // → 5
   migrateDeadliftRefile,     // → 6
+  migrateInjuries,           // → 7
 ];
 
 // Denormalize how the entry was measured onto the entry itself, so a session
@@ -231,6 +273,9 @@ function migrate(data) {
     const step = MIGRATIONS[v - 1];
     if (step) step(merged);
   }
+  // Injuries are seeded once, after the scores have moved, so each one can be
+  // dated from the history it picked up. A blob that already has a list keeps it.
+  if (!Array.isArray(data.injuries)) merged.injuries = seedInjuries(merged.sessions);
   merged.version = DATA_VERSION;
   return merged;
 }
@@ -240,6 +285,7 @@ function migrate(data) {
 // so the live program is the right source for its movement identities.
 function migrateDraft(draft, program) {
   if (!draft || !draft.entries) return draft;
+  moveLegacyScores(draft);
   for (const entry of draft.entries) {
     if (!entry.movementId) {
       const slot = program && program.find((e) => e.id === entry.exerciseId);
@@ -747,7 +793,7 @@ export function suggestion(movementId, prescription, context = {}) {
     prescription: prescription || (movement && movement.prescription) || null,
     history: movementSessions(movementId),
     symptoms: context.symptoms || null,
-    flags: context.flags || (slot && slot.flags) || [],
+    flags: liftFlags(context.flags || (slot && slot.flags) || [], movement),
     scheduledDeload: !!context.scheduledDeload,
     units: getProfile().units,
     targetRpe: slot ? slot.rpe : null,
@@ -755,7 +801,7 @@ export function suggestion(movementId, prescription, context = {}) {
   // The review gets the last word — but only where it actually left one, and
   // never silently: the engine's own answer travels along in `engine` so both
   // the card and the next report can show what was corrected (#11).
-  return applyOverride(movementId, sugg, { prescription, symptoms: context.symptoms || null, flags: context.flags || (slot && slot.flags) || [] });
+  return applyOverride(movementId, sugg, { prescription, symptoms: context.symptoms || null, flags: liftFlags(context.flags || (slot && slot.flags) || [], movement) });
 }
 
 // A first-time movement's estimate, from a cousin with history (#12). Kept
@@ -1083,20 +1129,21 @@ function weekStart(date) {
   return d.getTime();
 }
 
-// Mean of the three joint/tightness trackers across a week's sessions — the
-// rolling trigger for a deload that the calendar hasn't reached yet.
-// The left wrist is deliberately NOT in here: it's a long-running, local
-// problem, and a sore forearm shouldn't deload his squat. It gates the
-// grip-loaded lifts through the "wrist" flag instead.
-const SYMPTOM_LOAD = ["knee", "tightness", "shoulder"];
+// Mean of the big-joint injury scores across a week's sessions — the rolling
+// trigger for a deload that the calendar hasn't reached yet. Only zones marked
+// `big` count (knee, hip, shoulder, back…): a sore wrist or neck is a local
+// problem that gates its own lifts through their flags, and shouldn't deload
+// his squat. Same rule as the old knee/tightness/shoulder mean, which is
+// exactly what the migrated history reproduces.
 export const SYMPTOM_DELOAD_AT = 5;
 
 function weekSymptomLoad(sessions) {
+  const byId = new Map(getInjuries({ archived: true }).map((i) => [i.id, i]));
   const vals = [];
   for (const s of sessions) {
-    for (const id of SYMPTOM_LOAD) {
-      const v = s.symptoms && s.symptoms[id];
-      if (v != null) vals.push(Number(v));
+    for (const [id, v] of Object.entries(s.injuries || {})) {
+      const inj = byId.get(id);
+      if (inj && injuryIsBig(inj) && v != null) vals.push(Number(v));
     }
   }
   return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
@@ -1144,6 +1191,189 @@ export function deloadStatus() {
     symptomLoad: symptomLoad == null ? null : Math.round(symptomLoad * 10) / 10,
     reason: scheduled ? "scheduled" : flared ? "symptoms" : "none",
   };
+}
+
+// ---- Injuries --------------------------------------------------------------
+// The records live in data.injuries; the scores live on the sessions. Nothing
+// here is ever deleted once it has a score — archiving is how one goes away.
+export function getInjuries({ archived = false } = {}) {
+  const list = load().injuries || [];
+  return archived ? list.slice() : list.filter((i) => !i.archivedAt);
+}
+export function archivedInjuries() {
+  return (load().injuries || []).filter((i) => i.archivedAt)
+    .sort((a, b) => (a.archivedAt < b.archivedAt ? 1 : -1));
+}
+export function getInjury(id) {
+  return (load().injuries || []).find((i) => i.id === id) || null;
+}
+
+// This injury's scores, oldest first: [{ date, score }].
+export function injuryHistory(id) {
+  return getSessions().slice().reverse()
+    .filter((s) => s.injuries && s.injuries[id] != null)
+    .map((s) => ({ date: s.date, value: Number(s.injuries[id]), score: Number(s.injuries[id]) }));
+}
+
+const injuryId = (zone, side) =>
+  `${zone}${side ? "-" + side : ""}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+
+// Picked areas, cleaned, or a single zone/side for the one-area case.
+function areasFrom({ areas = null, zone = null, side = null }) {
+  const raw = Array.isArray(areas) && areas.length ? areas : (zone ? [{ zone, side }] : []);
+  for (const a of raw) if (!zoneById(a.zone)) throw new Error(`unknown zone "${a.zone}"`);
+  const out = normalizeAreas(raw);
+  if (!out.length) throw new Error("an injury needs at least one body area");
+  return out;
+}
+
+// A new injury, on one body area or several (`areas: [{ zone, side }]`; the
+// flags it gates are the union of its zones'). `started` is where it began:
+// just a date from the check-in, or the exercise it happened on, from the
+// "I tweaked something" button.
+export function addInjury({ areas = null, zone = null, side = null, note = "", chronic = false, score = null, started = null } = {}) {
+  const list = areasFrom({ areas, zone, side });
+  const now = new Date().toISOString();
+  const inj = {
+    id: injuryId(list[0].zone, list[0].side),
+    zone: list[0].zone, side: list[0].side,
+    areas: list,
+    note: (note || "").trim(),
+    chronic: !!chronic,
+    initial: score == null ? null : Number(score),
+    started: { date: now, ...(started || {}) },
+    archivedAt: null,
+    log: [{ date: now, event: started && started.movementId ? "tweaked" : "added", ...(started || {}) }],
+  };
+  load().injuries.push(inj);
+  save();
+  return inj;
+}
+
+export function updateInjury(id, patch = {}) {
+  const inj = getInjury(id);
+  if (!inj) return null;
+  const allowed = ["note", "chronic", "side"];
+  for (const k of allowed) if (k in patch) inj[k] = k === "note" ? String(patch[k] || "").trim() : patch[k];
+  if ("chronic" in patch) inj.log.push({ date: new Date().toISOString(), event: patch.chronic ? "chronic" : "not-chronic" });
+  save();
+  return inj;
+}
+
+// "Healed." It leaves the check-in; its history stays.
+export function archiveInjury(id) {
+  const inj = getInjury(id);
+  if (!inj) return null;
+  inj.archivedAt = new Date().toISOString();
+  inj.log.push({ date: inj.archivedAt, event: "archived" });
+  delete inj.keptAt;
+  save();
+  return inj;
+}
+
+// "Still bothering me." Keeps it on the list and restarts the fade clock.
+export function keepInjury(id) {
+  const inj = getInjury(id);
+  if (!inj) return null;
+  inj.keptAt = new Date().toISOString();
+  inj.log.push({ date: inj.keptAt, event: "kept" });
+  save();
+  return inj;
+}
+
+// A flare-up of something archived: same record, same id, same history — the
+// chart picks up where it left off. `context` carries the exercise when it
+// came back mid-lift, and today's score.
+export function reviveInjury(id, { score = null, note, chronic, areas = null, ...context } = {}) {
+  const inj = getInjury(id);
+  if (!inj) return null;
+  inj.archivedAt = null;
+  // Back with company: the areas picked this time join the ones it had.
+  if (Array.isArray(areas) && areas.length) {
+    const merged = normalizeAreas([...injuryAreas(inj), ...areas]);
+    Object.assign(inj, { areas: merged, zone: merged[0].zone, side: merged[0].side });
+  }
+  delete inj.keptAt;
+  if (score != null) inj.initial = Number(score);
+  if (note != null && String(note).trim()) inj.note = String(note).trim();
+  if (chronic != null) inj.chronic = !!chronic;
+  inj.log.push({ date: new Date().toISOString(), event: "flare", ...context });
+  save();
+  return inj;
+}
+
+// An archived injury in the same spot — the "is this the old one back?" match.
+// Takes the picked areas (or one zone and side); any shared area is a match.
+export function archivedMatch(zoneOrAreas, side = null) {
+  const keys = new Set((Array.isArray(zoneOrAreas) ? zoneOrAreas : [{ zone: zoneOrAreas, side }])
+    .map((a) => areaKey({ zone: a.zone, side: a.side || null })));
+  return archivedInjuries().find((i) => injuryAreas(i).some((a) => keys.has(areaKey(a)))) || null;
+}
+
+// Only a mistake can be deleted: once it has a score, it has history.
+export function deleteInjury(id) {
+  if (injuryHistory(id).length) return false;
+  const d = load();
+  d.injuries = d.injuries.filter((i) => i.id !== id);
+  save();
+  return true;
+}
+
+// What each slider starts at in a fresh check-in.
+export function checkinDefaults() {
+  const out = {};
+  for (const inj of getInjuries()) out[inj.id] = prefillScore(inj, injuryHistory(inj.id));
+  return out;
+}
+
+// Acute injuries quiet long enough to ask "still bothering you?".
+export function injuriesToFade(now = Date.now()) {
+  return getInjuries().filter((inj) => fadeDue(inj, injuryHistory(inj.id), now));
+}
+
+// The check-in in the shape the engine reads (engine.js symptomGate):
+// energy and sleep, plus every injury scored today with what it gates.
+export function checkinFor(source) {
+  if (!source) return null;
+  const sym = source.symptoms || {};
+  const scores = source.injuries || {};
+  const injuries = [];
+  for (const [id, score] of Object.entries(scores)) {
+    const inj = getInjury(id);
+    if (!inj || score == null) continue;
+    injuries.push({ id, label: injuryPhrase(inj), name: injuryName(inj), flags: injuryFlags(inj), score: Number(score), chronic: !!inj.chronic, holdAt: holdAt(inj) });
+  }
+  return { energy: sym.energy, sleep: sym.sleep, injuries };
+}
+
+// The check-in is optional: a slot at the top of the session he can open or
+// ignore. Until he rates something, every injury stands at its usual level
+// (checkinDefaults) — so a flared QL still holds the deadlift on a day he
+// didn't bother — and energy/sleep are simply unknown.
+export const READINESS_DEFAULT = 7;
+
+// What the engine reads during a workout: his taps over the usual levels.
+export function liveCheckin(draft) {
+  if (!draft) return null;
+  return checkinFor({
+    symptoms: draft.symptoms || {},
+    injuries: { ...checkinDefaults(), ...(draft.injuries || {}) },
+  });
+}
+
+// What a finished session keeps. Only what he actually rated is data: an
+// assumed "usual level" saved as a score would count toward the two quiet
+// weeks that fade an injury, and flatten its chart. Finishing the check-in
+// ("Done") confirms every row as shown, the way the old gate did.
+export function checkinRecord(draft) {
+  const touchedInj = { ...((draft && draft.injuries) || {}) };
+  const touchedSym = { ...((draft && draft.symptoms) || {}) };
+  if (!draft || !draft.symptomsDone) {
+    return { injuries: touchedInj, symptoms: touchedSym, checkin: Object.keys(touchedInj).length || Object.keys(touchedSym).length ? "partial" : "skipped" };
+  }
+  const injuries = { ...checkinDefaults(), ...touchedInj };
+  const symptoms = { energy: READINESS_DEFAULT, sleep: READINESS_DEFAULT, ...touchedSym };
+  return { injuries, symptoms, checkin: "done" };
 }
 
 // ---- Symptom trend ---------------------------------------------------------
@@ -1851,21 +2081,30 @@ export function coachReport() {
   }
   L.push("");
 
-  // symptoms / recovery
-  L.push("## Symptoms & recovery");
+  // injuries / recovery
+  L.push("## Injuries & recovery");
   const latest = sessions[0];
-  if (latest.symptoms) {
-    const s = latest.symptoms;
-    L.push(`- Latest check-in — knee ${s.knee ?? "—"}, right-side tightness ${s.tightness ?? "—"}, shoulder ${s.shoulder ?? "—"}, left wrist ${s.wrist ?? "—"}, neck/head ${s.neck ?? "—"}, energy ${s.energy ?? "—"}, sleep ${s.sleep ?? "—"} (0=none/10=worst; energy & sleep 10=best)`);
+  if (latest.symptoms && (latest.symptoms.energy != null || latest.symptoms.sleep != null)) {
+    L.push(`- Latest check-in — energy ${latest.symptoms.energy ?? "—"}, sleep ${latest.symptoms.sleep ?? "—"} (10=best)`);
   }
-  const avg = (id) => {
-    const vals = sessions.map((s) => s.symptoms && s.symptoms[id]).filter((v) => v != null);
-    return vals.length ? Math.round((vals.reduce((a, b) => a + Number(b), 0) / vals.length) * 10) / 10 : null;
+  const injuryLine = (inj) => {
+    const hist = injuryHistory(inj.id);
+    const recent = hist.slice(-6).map((h) => h.score);
+    const avg = hist.length ? Math.round((hist.reduce((a, h) => a + h.score, 0) / hist.length) * 10) / 10 : null;
+    const st = inj.started || {};
+    const origin = st.name ? `tweaked on ${st.name} ${String(st.date).slice(0, 10)}` : `since ${String(st.date || "").slice(0, 10)}`;
+    const tags = [inj.chronic ? "chronic, holds at 4+" : "acute, holds at 3+", origin];
+    const flares = (inj.log || []).filter((e) => e.event === "flare").length;
+    if (flares) tags.push(`flared back ${flares}×`);
+    return `- **${injuryName(inj)}**${inj.note ? ` (${inj.note})` : ""}: ` +
+      (hist.length ? `latest ${hist[hist.length - 1].score}/10, avg ${avg} over ${hist.length} check-ins, last few ${recent.join(" → ")}` : "no scores yet") +
+      ` — ${tags.join("; ")}`;
   };
-  const at = avg("tightness");
-  if (at != null) L.push(`- Right-side tightness averaging ${at}/10 across all sessions`);
-  const aw = avg("wrist");
-  if (aw != null) L.push(`- Left wrist/forearm averaging ${aw}/10 across the sessions that rated it (tracked since 2026-09-26)`);
+  const active = getInjuries();
+  if (active.length) active.forEach((inj) => L.push(injuryLine(inj)));
+  else L.push("- No active injuries.");
+  const healed = archivedInjuries().filter((i) => new Date(i.archivedAt) > new Date(Date.now() - 90 * 86400000));
+  healed.forEach((inj) => L.push(`- ✓ Healed (archived ${inj.archivedAt.slice(0, 10)}): ${injuryName(inj)}${inj.note ? ` (${inj.note})` : ""}`));
   const migCount = sessions.filter((s) => migraineState(s) === true).length;
   const rated = sessions.filter((s) => migraineState(s) != null).length;
   if (rated) L.push(`- Migraines: ${migCount} of ${rated} rated sessions triggered one (logged as data, program not adjusted for it)`);
@@ -1994,7 +2233,7 @@ export function importData(json, { merge = false } = {}) {
 }
 
 export function wipe() {
-  cache = clone(DEFAULT_DATA);
+  cache = migrate({ version: DATA_VERSION });
   save();
   clearDraft();
 }
