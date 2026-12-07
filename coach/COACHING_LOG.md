@@ -5,6 +5,37 @@ thread. Newest entries at the top. When you change `js/program.js`, add an entry
 
 ---
 
+## 2026-12-07 — Report review: QL gates the week, three engine misreads fixed
+
+Report 2026-08-19 → 12-04, 39 sessions. Rebuild ramps (squat, bench, deadlift)
+in week 2 and moving cleanly. New on the injury list: left QL, seeded at 4 by
+the migration with no rating yet. Last check-in sleep 4/10. 12-02: seated leg
+curl skipped "Right hamstring", single-leg press skipped "Pain / injury".
+No `program.js` change: everything below went out as coach adjustment lines.
+
+- **QL:** no override. At 3+ the ramp holds its step on every `lowback` lift,
+  which is what we want. Told him to rate it honestly before lifting.
+- **Seated DB Shoulder Press: 45 × 10.** The engine called a stall and
+  deloaded to 40, but 45 × 12, 11, 8 is over the 8–10 range on the first two
+  sets; the third dropped from fatigue. Cap each set at 10.
+- **Chest-Supported Row Machine: 80 × 12.** The engine read the 12-02
+  bonus 70-lb deload as the working weight; the real one is 80 × 12, 12, 10.
+- **Assisted Pull-up: 90 × 6** (again — see 11-10). 105 × 10 @ RPE 8 → Epley
+  puts 90 at ~7–8 max reps.
+- **Seated Leg Curl / Single-Leg Leg Press:** 3-week ramps were proposed for
+  the 12-02 skips, then withdrawn the same day when Tim said the hamstring is
+  "basically fine". The engine's numbers stand (165 × 10, 150 × 12).
+- **QL rated 4/10 on 12-07** (first real score), so every `lowback` lift
+  holds: squat stays at 185, not 195. Guidance given: warm up to 135; squat
+  185 × 7 only if the QL stays at 4 or below and doesn't sharpen, otherwise
+  end the squats for the day. Still 3+ by about 12-14, two and a half weeks
+  after the 11-27 injury → suggest a PT look rather than more holding.
+- Notes: suitcase carry (stop if the left QL tugs), SA row (left first,
+  straps), wide pull-up (one in the tank), dead hang (wrist brace, not a deload).
+
+PROFILE.md: added the left QL and right hamstring entries; the wrist gate is
+3+ now, not 4+.
+
 ## 2026-12-04 — Injuries become a list; the left QL gets a flag
 
 The fixed check-in sliders (right knee, right-side tightness, right shoulder,

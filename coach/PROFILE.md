@@ -220,6 +220,20 @@ answer, sized for one exposure per lift per week, age 44, and a calorie deficit.
   both Wednesdays since (175, then 185×8×3 at RPE 7, clean). The ladder still
   applies to the straight bar whenever he goes back to it; the hex bar
   progresses normally under the same RPE-8 ceiling.
+- **Left low back (QL) — acute, 2026-11-27.** Hurt squatting on Day A
+  (2026-11-27; he didn't want to go into detail). Called "~95% healed" at the
+  2026-11-30 review, still flared at the 2026-12-04 injury-list migration,
+  which seeded it at 4/10 (`STARTING_INJURIES`). Separate from the 2026-09
+  RIGHT-side deadlift tweaks below. Acute → holds every `lowback` lift (box
+  squat, both deadlifts, suitcase carry, SA DB row, SL RDL) at 3+. Squat,
+  deadlift, bench and SL-RDL run rebuild ramps set 2026-11-30; a QL score of
+  3+ holds the ramp step, which is the intended behaviour, not something to
+  override. Rated 4/10 on 2026-12-07. Same red lights as the right-side ladder (sharp, radiating, or
+  there 24 h later → stop the set; lingering → doctor/PT).
+- **Right hamstring (2026-12-02).** Seated leg curl skipped "Right hamstring"
+  and the single-leg press skipped for pain the same day. Tim, 2026-12-07:
+  "basically fine". No rebuild ramp; the engine's numbers stand. Recheck if
+  either lift is skipped again.
 - **Left wrist (long-standing; first mentioned 2026-09-26).** Tim: "my left wrist
   has been a problem for quite a while now" — he'd just never brought it up. It
   showed in the log once already (cable curl with the rope, 2026-08-29: "pain in
@@ -235,8 +249,8 @@ answer, sized for one exposure per lift per week, age 44, and a calorie deficit.
   rope pushdown got a no-spread cue. Wear the WristWidget for curls, pressing,
   and hangs. Sharp pain, clicking, or a loss of grip strength → back to the
   doctor.
-  → The check-in now has a **Left wrist / forearm** slider (0–10). At 4+ it
-  holds the load on every lift flagged `wrist` (bench, both inclines, both DB
+  → The check-in scores it as an injury on the list (acute since 2026-12-04, so
+  it holds at **3+**, was 4+). It holds the load on every lift flagged `wrist` (bench, both inclines, both DB
   rows, single-leg RDL, curls, dead hang, suitcase carry) and shows a
   straps / neutral-grip / hammer-curl alert. It is deliberately left out of the
   whole-body deload trigger.
