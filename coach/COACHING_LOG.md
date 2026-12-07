@@ -25,6 +25,11 @@ No `program.js` change: everything below went out as coach adjustment lines.
 - **Seated Leg Curl / Single-Leg Leg Press:** 3-week ramps were proposed for
   the 12-02 skips, then withdrawn the same day when Tim said the hamstring is
   "basically fine". The engine's numbers stand (165 × 10, 150 × 12).
+- **QL rated 4/10 on 12-07** (first real score), so every `lowback` lift
+  holds: squat stays at 185, not 195. Guidance given: warm up to 135; squat
+  185 × 7 only if the QL stays at 4 or below and doesn't sharpen, otherwise
+  end the squats for the day. Still 3+ by about 12-14, two and a half weeks
+  after the 11-27 injury → suggest a PT look rather than more holding.
 - Notes: suitcase carry (stop if the left QL tugs), SA row (left first,
   straps), wide pull-up (one in the tank), dead hang (wrist brace, not a deload).
 

@@ -228,7 +228,7 @@ answer, sized for one exposure per lift per week, age 44, and a calorie deficit.
   squat, both deadlifts, suitcase carry, SA DB row, SL RDL) at 3+. Squat,
   deadlift, bench and SL-RDL run rebuild ramps set 2026-11-30; a QL score of
   3+ holds the ramp step, which is the intended behaviour, not something to
-  override. Same red lights as the right-side ladder (sharp, radiating, or
+  override. Rated 4/10 on 2026-12-07. Same red lights as the right-side ladder (sharp, radiating, or
   there 24 h later → stop the set; lingering → doctor/PT).
 - **Right hamstring (2026-12-02).** Seated leg curl skipped "Right hamstring"
   and the single-leg press skipped for pain the same day. Tim, 2026-12-07:
