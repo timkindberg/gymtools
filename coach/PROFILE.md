@@ -231,9 +231,9 @@ answer, sized for one exposure per lift per week, age 44, and a calorie deficit.
   override. Same red lights as the right-side ladder (sharp, radiating, or
   there 24 h later → stop the set; lingering → doctor/PT).
 - **Right hamstring (2026-12-02).** Seated leg curl skipped "Right hamstring"
-  and the single-leg press skipped for pain the same day, after a clean 155
-  deadlift. Not on the injury list yet. Both set to 3-week rebuild ramps at the
-  2026-12-07 review. Ask whether the deadlift set it off.
+  and the single-leg press skipped for pain the same day. Tim, 2026-12-07:
+  "basically fine". No rebuild ramp; the engine's numbers stand. Recheck if
+  either lift is skipped again.
 - **Left wrist (long-standing; first mentioned 2026-09-26).** Tim: "my left wrist
   has been a problem for quite a while now" — he'd just never brought it up. It
   showed in the log once already (cable curl with the rope, 2026-08-29: "pain in

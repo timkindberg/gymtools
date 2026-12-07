@@ -22,8 +22,9 @@ No `program.js` change: everything below went out as coach adjustment lines.
   bonus 70-lb deload as the working weight; the real one is 80 × 12, 12, 10.
 - **Assisted Pull-up: 90 × 6** (again — see 11-10). 105 × 10 @ RPE 8 → Epley
   puts 90 at ~7–8 max reps.
-- **Seated Leg Curl: ramp 145 → 165 / 3 wk; Single-Leg Leg Press: ramp
-  130 → 150 / 3 wk** for the 12-02 skips, instead of the engine's +10 jump.
+- **Seated Leg Curl / Single-Leg Leg Press:** 3-week ramps were proposed for
+  the 12-02 skips, then withdrawn the same day when Tim said the hamstring is
+  "basically fine". The engine's numbers stand (165 × 10, 150 × 12).
 - Notes: suitcase carry (stop if the left QL tugs), SA row (left first,
   straps), wide pull-up (one in the tank), dead hang (wrist brace, not a deload).
 
