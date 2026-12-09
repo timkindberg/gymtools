@@ -20,6 +20,7 @@ import { progressionTerms } from "./engine.js";
 import { zoneById, injuryName, injuryAreas, areaKey, holdAt, liftFlags, FADE_DAYS } from "./injuries.js";
 import { stackText, plateStack, stackDelta } from "./plates.js";
 import * as store from "./store.js";
+import { hurryPlan, setHurry } from "./hurry.js";
 import * as sync from "./sync.js";
 import { APP_VERSION, BUILD_DATE } from "./version.js";
 import {
@@ -194,10 +195,20 @@ route("today", () => {
   if (day.exercises.length > 6) preview.appendChild(el("li.muted", { text: `+ ${day.exercises.length - 6} more…` }));
   planCard.appendChild(preview);
   const resuming = !!draft && draft.dayId === day.id;
+  const plan = hurryPlan(day);
   planCard.appendChild(el("div.today-actions", {}, [
     el("button.btn.primary.big", { text: resuming ? "Resume workout" : "Start workout", onclick: () => startOrResume(day) }),
     el("button.btn.ghost", { text: "View full plan", onclick: () => navigate("program/" + day.id) }),
   ]));
+  // The short version, offered up front: the day's priority lifts at full sets.
+  if (!resuming && plan.cut.length) {
+    planCard.appendChild(el("button.btn.ghost.full.hurry-start", {
+      onclick: () => startOrResume(day, { hurry: true }),
+    }, [
+      el("span", { text: "⚡ In a hurry" }),
+      el("span.muted.small", { text: ` · ${plan.kept.length} of ${day.exercises.length} lifts, ${plan.sets} of ${plan.totalSets} sets` }),
+    ]));
+  }
   view.appendChild(planCard);
 
   // Loosen-up shortcut — the leg-length front line, usable any day
@@ -237,7 +248,7 @@ function dayPicker(current, scheduled) {
   return wrap;
 }
 
-async function startOrResume(day) {
+async function startOrResume(day, { hurry = false } = {}) {
   const draft = store.loadDraft();
   // A draft for a different day is real work — never blow it away silently.
   if (draft && draft.dayId !== day.id) {
@@ -246,7 +257,7 @@ async function startOrResume(day) {
       { okText: "Discard & start", cancelText: "Keep it", danger: true });
     if (!ok) { navigate("session"); return; }
     store.clearDraft(); clearRest();
-    return startOrResume(day);
+    return startOrResume(day, { hurry });
   }
   if (!draft) {
     resetSessionScroll(); // fresh workout starts at the top
@@ -262,6 +273,7 @@ async function startOrResume(day) {
       entries: day.exercises.map(blankEntry),
       notes: "",
     };
+    if (hurry) setHurry(newDraft, day, true);
     store.saveDraft(newDraft);
   }
   navigate("session");
@@ -320,6 +332,9 @@ route("session", () => {
       }
     }}),
   ]));
+
+  const hurry = hurryBar(draft, day);
+  if (hurry) view.appendChild(hurry);
 
   // Warmup accordion
   view.appendChild(collapsible("🔥 Warm-up (~8 min)", day.warmup.map(warmItem), false));
@@ -413,6 +428,46 @@ route("session", () => {
 // The 0–10 slider every check-in row uses. Its own look (thin track, filled
 // to the value, a white thumb) rather than the platform's, so a row reads as
 // one calm line; `--v` drives the fill.
+// ---------------------------------------------------------------------------
+// IN A HURRY
+//
+// One line at the top of the session. Off, it offers the short version; on, it
+// says what's left and offers the full workout back. Switching it mid-session
+// only touches lifts you haven't started (see hurry.js).
+// ---------------------------------------------------------------------------
+function hurryBar(draft, day) {
+  const plan = hurryPlan(day);
+  if (!plan.cut.length) return null;
+  const cut = (draft.entries || []).filter((e) => e.hurried).length;
+  const toggle = (on) => {
+    setHurry(draft, day, on);
+    // If the open lift just got cut, move to the first one with work left.
+    const groups = exerciseGroups([...day.exercises, ...(draft.extras || [])]);
+    const open = groups.find((g) => g.some(({ exDef }) => exDef.id === draft.activeId));
+    if (on && open && groupDone(draft, open)) {
+      const next = groups.find((g) => !groupDone(draft, g));
+      if (next) draft.activeId = next[0].exDef.id;
+    }
+    store.saveDraft(draft);
+    const n = (draft.entries || []).filter((e) => e.hurried).length;
+    toast(on ? (n ? `⚡ Short version — ${n} lift${n === 1 ? "" : "s"} cut` : "⚡ Nothing left to cut") : "Full workout back");
+    navigate("session");
+  };
+  if (draft.hurry) {
+    return el("div.hurry-bar.on", {}, [
+      el("span.hurry-text", {}, [
+        el("strong", { text: "⚡ In a hurry" }),
+        el("span.muted.small", { text: cut ? ` · ${cut} lift${cut === 1 ? "" : "s"} cut for time` : " · nothing left to cut" }),
+      ]),
+      el("button.btn.ghost.small", { text: "Full workout", onclick: () => toggle(false) }),
+    ]);
+  }
+  return el("div.hurry-bar", {}, [
+    el("span.muted.small", { text: `Short on time? Keep the ${plan.kept.length} lifts that matter most.` }),
+    el("button.btn.ghost.small", { text: "⚡ In a hurry", onclick: () => toggle(true) }),
+  ]);
+}
+
 function scoreSlider(value, { onChange, label = "" }) {
   const out = el("span.slider-val", { text: String(value) });
   const slider = el("input.slider.score-slider", {
@@ -1020,12 +1075,27 @@ function openGroup(draft, groups, gi) {
   navigate("session");
 }
 
+// A group the short version cut entirely. It stays in the stack (tap it to do
+// it anyway) but isn't part of the session's count, and Next lift steps over it.
+const hurriedGroup = (draft, group) => group.every(({ exDef }) => {
+  const entry = (draft.entries || []).find((e) => e.exerciseId === exDef.id);
+  return !!(entry && entry.hurried);
+});
+
+// The next group in `dir` that's part of today's session, or -1.
+function stepGroup(draft, groups, gi, dir) {
+  for (let i = gi + dir; i >= 0 && i < groups.length; i += dir) if (!hurriedGroup(draft, groups[i])) return i;
+  return -1;
+}
+
 // One line at the top of the session: how far in you are, without counting cards.
 function sessionProgress(draft, groups, activeGroup) {
-  const done = groups.filter((g) => groupDone(draft, g)).length;
-  const pct = groups.length ? Math.round((done / groups.length) * 100) : 0;
+  const live = groups.filter((g) => !hurriedGroup(draft, g));
+  const done = live.filter((g) => groupDone(draft, g)).length;
+  const pct = live.length ? Math.round((done / live.length) * 100) : 0;
+  const pos = live.indexOf(groups[activeGroup]);
   return el("div.session-progress", {}, [
-    el("span.tiny.muted", { text: activeGroup < 0 ? "Check-in" : `Lift ${activeGroup + 1} of ${groups.length}` }),
+    el("span.tiny.muted", { text: activeGroup < 0 ? "Check-in" : pos < 0 ? "Cut for time" : `Lift ${pos + 1} of ${live.length}` }),
     el("span.prog-track", {}, [el("span.prog-fill", { style: `width:${pct}%` })]),
     el("span.tiny.muted", { text: `${done} done` }),
   ]);
@@ -1054,11 +1124,11 @@ function collapsedExercise(exDef, draft, groups, gi) {
     ? Math.max(0, ...logged.map((x) => setAmount(x) || 0))
     : (sugg && sugg.amount != null ? sugg.amount : prescription.max);
   const summary = progress.skipped
-    ? "⤼ skipped"
+    ? (entry && entry.hurried ? "⚡ cut" : "⤼ skipped")
     : (load != null ? `${load} × ` : "") + (measure === "reps" ? amount : `${amount}${info.unit}`);
 
   const dots = el("span.set-dots", {}, Array.from({ length: progress.total }, (_, i) =>
-    el("span.dot" + (i < progress.done ? ".on" : ""))));
+    el("span.dot" + (i < progress.done && !(entry && entry.hurried) ? ".on" : ""))));
 
   const row = el("div.stack-row" + (complete ? ".done" : "") + (progress.skipped ? ".skipped" : "") + (entry && entry.pain ? ".has-pain" : ""), {
     role: "button", tabindex: 0,
@@ -1079,12 +1149,13 @@ function collapsedExercise(exDef, draft, groups, gi) {
 // Move to the next lift. The one control that makes a stack feel like a session
 // rather than a list.
 function advanceRow(draft, groups, gi) {
-  const last = gi >= groups.length - 1;
+  const prev = stepGroup(draft, groups, gi, -1);
+  const next = stepGroup(draft, groups, gi, 1);
   return el("div.advance-row", {}, [
-    gi > 0 ? el("button.btn.ghost.small", { text: "‹ Previous", onclick: () => openGroup(draft, groups, gi - 1) }) : el("span"),
-    last
+    prev >= 0 ? el("button.btn.ghost.small", { text: "‹ Previous", onclick: () => openGroup(draft, groups, prev) }) : el("span"),
+    next < 0
       ? el("span.muted.tiny", { text: "Last one — finish below." })
-      : el("button.btn.primary.small", { text: "Next lift ›", onclick: () => openGroup(draft, groups, gi + 1) }),
+      : el("button.btn.primary.small", { text: "Next lift ›", onclick: () => openGroup(draft, groups, next) }),
   ]);
 }
 
@@ -1536,15 +1607,17 @@ function skippedCard(exDef, draft, entry, idx) {
         el("p.muted.tiny", { text: exDef.target }),
       ]),
     ]),
-    el("p.skip-reason", { text: "⤼ Skipped on purpose — " + (entry.skipReason || "no reason given") }),
+    el("p.skip-reason", { text: entry.hurried
+      ? "⚡ Cut for time — the short version keeps the lifts that matter most"
+      : "⤼ Skipped on purpose — " + (entry.skipReason || "no reason given") }),
     logged.length ? el("p.tiny.muted", { text: `Cut short after ${logged.length} set${logged.length === 1 ? "" : "s"} — those still count.` }) : null,
     el("div.set-tools", {}, [
-      el("button.btn.ghost.small", { text: "↩ Undo skip", onclick: () => {
-        delete entry.skipped; delete entry.skipReason;
+      el("button.btn.ghost.small", { text: entry.hurried ? "↩ Do it anyway" : "↩ Undo skip", onclick: () => {
+        delete entry.skipped; delete entry.skipReason; delete entry.hurried;
         draft.activeId = exDef.id;
         store.saveDraft(draft); navigate("session");
       }}),
-      el("button.btn.ghost.small", { text: "✎ Change reason", onclick: async () => {
+      entry.hurried ? null : el("button.btn.ghost.small", { text: "✎ Change reason", onclick: async () => {
         const reason = await skipDialog(name);
         if (!reason) return;
         entry.skipReason = reason; store.saveDraft(draft); navigate("session");
@@ -1899,6 +1972,7 @@ async function finishSession(draft, day) {
     completedAt: new Date().toISOString(),
     dayId: draft.dayId,
     dayName: draft.dayName,
+    hurry: draft.hurry || undefined,
     ...store.checkinRecord(draft),
     metrics: draft.metrics || {},
     entries: draft.entries.map((e) => {
@@ -1940,6 +2014,7 @@ async function finishSession(draft, day) {
         adhoc: e.adhoc || undefined,
         skipped: e.skipped || undefined,
         skipReason: (e.skipped && e.skipReason) || undefined,
+        hurried: (e.skipped && e.hurried) || undefined,
         sets,
       };
     }),
@@ -2692,6 +2767,7 @@ function sessionSummaryCard(s, withDelete) {
       el("p.muted.small", { text: `${fmtDate(s.date)} · ${totalSets} sets · ${Math.round(vol).toLocaleString()} ${units()} volume` }),
     ]),
     el("div.session-badges", {}, [
+      s.hurry ? el("span.pill", { text: "⚡", title: "In a hurry — the short version" }) : null,
       flagged ? el("span.pill.migraine", { text: "🤕" }) : null,
       worstInjury(s) != null ? severityBar(worstInjury(s), false) : null,
       painFlags ? el("span.pill.warn", { text: `⚠︎ ${painFlags}` }) : null,

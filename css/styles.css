@@ -145,6 +145,19 @@ a { color: var(--accent); text-decoration: none; }
 .today-list li:last-child { border-bottom: none; }
 .today-actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
 .today-actions .btn.primary { flex: 1; }
+.hurry-start { margin-top: 8px; }
+
+/* In a hurry: one quiet line at the top of the session; on, it borrows the
+   accent so the short version is never mistaken for the full one. */
+.hurry-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 0 0 12px; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 12px;
+}
+.hurry-bar .btn { flex-shrink: 0; }
+.hurry-bar.on {
+  border-style: solid; border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
 
 .resume { display: flex; align-items: center; gap: 12px; border-color: var(--accent); }
 .resume .btn { margin-left: auto; }

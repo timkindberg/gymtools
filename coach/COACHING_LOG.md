@@ -5,6 +5,31 @@ thread. Newest entries at the top. When you change `js/program.js`, add an entry
 
 ---
 
+## 2026-12-09 — "In a hurry": a short version of every day
+
+Some lunches are 25 minutes, not 50. Until now the only answer was skipping
+lifts one by one on the floor, and every one of those skips read in the coach
+report as "this slot keeps getting skipped", which is the wrong lesson.
+
+- **`quick: true` marks the slots a short session keeps** (`js/program.js`).
+  A: box squat, bench/row superset, reverse lunge. B: deadlift, pull-up,
+  single-leg leg press (hinge, pull, and the leg-length work). C: incline
+  press, hip thrust, arms (the top of a day already ordered by priority).
+  A superset partner of a quick slot is always kept, so a pair never opens
+  half-empty. A day with nothing marked keeps its first three lifts.
+- **Fewer lifts, not fewer sets.** The lifts that stay keep their full sets,
+  so double progression reads them as normal sessions. Two sets at the top of
+  the range aren't what the engine asks for, and a hurried day shouldn't hand
+  out a load bump the full day wouldn't.
+- **Start it from Today** (⚡ In a hurry, under Start workout), or switch it
+  on or off mid-session from the bar at the top. It only cuts lifts with
+  nothing logged that you haven't skipped yourself, and never anything added
+  on the day. Each cut is an ordinary skip (`hurried: true`) with a
+  **Do it anyway** button.
+- **Coach report:** hurried cuts are left out of "Skipped on purpose".
+  Instead it counts how many of the last 12 sessions ran the short version.
+  If that number climbs, the program is longer than the week it has to fit.
+
 ## 2026-12-04 — Injuries become a list; the left QL gets a flag
 
 The fixed check-in sliders (right knee, right-side tightness, right shoulder,

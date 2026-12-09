@@ -2003,12 +2003,14 @@ export function coachReport() {
   // was invisible. Roles, effort and the per-exercise notes all travel now.
   L.push("## Session detail (last 3)");
   sessions.slice(0, 3).forEach((s) => {
-    L.push(`### ${s.date.slice(0, 10)}${s.day ? " · day " + s.day : ""}`);
+    L.push(`### ${s.date.slice(0, 10)}${s.day ? " · day " + s.day : ""}${s.hurry ? " · ⚡ in a hurry (short version)" : ""}`);
     (s.entries || []).forEach((e) => {
       const logged = loggedSets(e.sets);
       // A lift skipped on purpose is information; one just left blank isn't.
       if (e.skipped && !logged.length) {
-        L.push(`- **${entryName(e)}**: ⤼ skipped on purpose${e.skipReason ? ` — "${e.skipReason}"` : ""}`);
+        L.push(e.hurried
+          ? `- **${entryName(e)}**: ⚡ cut for time (short version)`
+          : `- **${entryName(e)}**: ⤼ skipped on purpose${e.skipReason ? ` — "${e.skipReason}"` : ""}`);
         return;
       }
       if (!logged.length) return;
@@ -2116,12 +2118,20 @@ export function coachReport() {
   // Skips and additions are the athlete editing the program in the gym. A slot
   // that keeps getting skipped, or a movement that keeps getting added, is a
   // program change asking to be made.
+  // A lift cut because the whole session was short says nothing about that
+  // lift, so hurried cuts are counted as sessions, not as skips. Many of them
+  // is its own signal: the program is longer than the life it has to fit.
   const skips = [], adds = {};
   sessions.slice(0, 12).forEach((s) => (s.entries || []).forEach((e) => {
-    if (e.skipped) skips.push(`${entryName(e)} (${s.date.slice(0, 10)})${e.skipReason ? ": " + e.skipReason : ""}`);
+    if (e.skipped && !e.hurried) skips.push(`${entryName(e)} (${s.date.slice(0, 10)})${e.skipReason ? ": " + e.skipReason : ""}`);
     if (e.adhoc && loggedSets(e.sets).length) adds[entryName(e)] = (adds[entryName(e)] || 0) + 1;
   }));
   if (skips.length) L.push(`- ⤼ Skipped on purpose: ${skips.slice(0, 8).join("; ")}`);
+  const hurried = sessions.slice(0, 12).filter((s) => s.hurry);
+  if (hurried.length) {
+    L.push(`- ⚡ In a hurry: ${hurried.length} of the last ${Math.min(12, sessions.length)} sessions ran the short version ` +
+      `(${hurried.map((s) => `${s.date.slice(0, 10)}${s.dayId ? " day " + s.dayId : ""}`).join("; ")})`);
+  }
   const addList = Object.entries(adds).sort((a, b) => b[1] - a[1]);
   if (addList.length) L.push(`- ＋ Added on the day: ${addList.map(([n, c]) => c > 1 ? `${n} ×${c}` : n).join("; ")}`);
   L.push("");
