@@ -12,7 +12,7 @@
 // open page once. So CACHE MUST CHANGE ON EVERY DEPLOY or installed apps never
 // see the change. Bump it with APP_VERSION (js/version.js); the deploy workflow
 // also appends the commit hash, so a forgotten bump can't strand anyone.
-const CACHE = "gymtools-v57";
+const CACHE = "gymtools-v58";
 const ASSETS = [
   "./",
   "./index.html",
@@ -34,6 +34,7 @@ const ASSETS = [
   "./js/sync.js",
   "./js/version.js",
   "./js/orientation.js",
+  "./js/timing.js",
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

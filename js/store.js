@@ -1885,6 +1885,46 @@ export function sessionPacing() {
   return { days, exercises, changeoverMin: gapMin, warmupExcluded: true };
 }
 
+// ---- Timing calibration -----------------------------------------------------
+// What the session clock (timing.js) uses in place of its prescription model
+// once the log can speak: each movement's ✓→✓ pace and the changeover between
+// lifts, as medians over the most recent sessions that stamped them. The same
+// trust rules as sessionPacing — one exercise's own ticks are reliable, a whole
+// session's span isn't — and the same caps, so a phone left on the bench never
+// becomes a pace.
+const PACE_SAMPLES = 6;
+const MIN_PACE_SEC = 20, MAX_PACE_SEC = 8 * 60;
+
+export function timingCalibration() {
+  const paces = {}, gaps = [];
+  for (const s of getSessions()) { // newest first
+    const performed = [];
+    for (const e of s.entries || []) {
+      const t = (e.sets || []).map((x) => x && x.doneAt).filter(Boolean)
+        .map((x) => Date.parse(x)).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+      if (!t.length) continue;
+      performed.push({ first: t[0], last: t[t.length - 1] });
+      const span = stampedSpanMin(e.sets);
+      if (span == null || !e.movementId) continue;
+      const pace = (span * 60) / (t.length - 1);
+      if (pace < MIN_PACE_SEC || pace > MAX_PACE_SEC) continue;
+      const list = (paces[e.movementId] = paces[e.movementId] || []);
+      if (list.length < PACE_SAMPLES) list.push(pace);
+    }
+    performed.sort((a, b) => a.first - b.first);
+    for (let i = 1; i < performed.length; i++) {
+      const g = (performed[i].first - performed[i - 1].last) / 60000;
+      if (g >= 0 && g <= MAX_PLAUSIBLE_GAP_MIN && gaps.length < PACE_SAMPLES * 4) gaps.push(g * 60);
+    }
+  }
+  const paceSec = Object.fromEntries(Object.entries(paces).map(([id, xs]) => [id, Math.round(median(xs))]));
+  // The gap from the last ✓ of one lift to the first ✓ of the next is the
+  // changeover AND the next lift's first set of work. timing.js adds that set
+  // back on its own, so take a typical first set (~45s) out here.
+  const gap = median(gaps);
+  return { paceSec, changeoverSec: gap == null ? null : Math.max(30, Math.round(gap - 45)) };
+}
+
 export function coachReport() {
   const d = load();
   const p = d.profile;

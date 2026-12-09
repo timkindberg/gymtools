@@ -649,3 +649,25 @@ test("a superset is one block of time in the day's projection", () => {
   assert.equal(dayA.projectedMin, 6 + 8 + 4 * (dayA.blocks - 1));
   assert.equal(dayA.blocks, 5);
 });
+
+// ---- The session clock calibrates from the ✓ stamps (2026-12-09) -------------
+test("timing calibration reads each movement's ✓→✓ pace and the changeover", () => {
+  const data = fixture();
+  const at = (min) => new Date(Date.parse("2026-12-07T17:00:00Z") + min * 60000).toISOString();
+  const sets = (w, mins) => mins.map((m) => ({ weight: w, reps: 8, doneAt: at(m) }));
+  data.sessions.push({
+    id: "clock", date: "2026-12-07T17:00:00.000Z", dayId: "A", dayName: "Day A",
+    symptoms: {}, causedMigraine: false, notes: "",
+    entries: [
+      { exerciseId: "a1", name: "Barbell Box Squat", variant: null, pain: false, note: "", sets: sets(225, [0, 3, 6]) },
+      // A phone left on the bench is not a pace.
+      { exerciseId: "a6", name: "Pallof Press", variant: null, pain: false, note: "", sets: sets(30, [9, 40]) },
+    ],
+  });
+  store.importData(data);
+  const cal = store.timingCalibration();
+  const squat = store.getSessions().find((s) => s.id === "clock").entries[0].movementId;
+  assert.equal(cal.paceSec[squat], 180);
+  assert.equal(Object.values(cal.paceSec).every((p) => p >= 20 && p <= 480), true);
+  assert.ok(cal.changeoverSec >= 30);
+});
