@@ -20,7 +20,7 @@ import { progressionTerms } from "./engine.js";
 import { zoneById, injuryName, injuryAreas, areaKey, holdAt, liftFlags, FADE_DAYS } from "./injuries.js";
 import { stackText, plateStack, stackDelta } from "./plates.js";
 import * as store from "./store.js";
-import { hurryPlan, setHurry } from "./hurry.js";
+import { hurryPlan, setHurry, wasTrimmed } from "./hurry.js";
 import * as sync from "./sync.js";
 import { APP_VERSION, BUILD_DATE } from "./version.js";
 import {
@@ -201,12 +201,12 @@ route("today", () => {
     el("button.btn.ghost", { text: "View full plan", onclick: () => navigate("program/" + day.id) }),
   ]));
   // The short version, offered up front: the day's priority lifts at full sets.
-  if (!resuming && plan.cut.length) {
+  if (!resuming && plan.sets < plan.totalSets) {
     planCard.appendChild(el("button.btn.ghost.full.hurry-start", {
       onclick: () => startOrResume(day, { hurry: true }),
     }, [
       el("span", { text: "⚡ In a hurry" }),
-      el("span.muted.small", { text: ` · ${plan.kept.length} of ${day.exercises.length} lifts, ${plan.sets} of ${plan.totalSets} sets` }),
+      el("span.muted.small", { text: ` · ${plan.lifts} of ${day.exercises.length} lifts, ${plan.sets} of ${plan.totalSets} sets` }),
     ]));
   }
   view.appendChild(planCard);
@@ -437,8 +437,11 @@ route("session", () => {
 // ---------------------------------------------------------------------------
 function hurryBar(draft, day) {
   const plan = hurryPlan(day);
-  if (!plan.cut.length) return null;
+  if (plan.sets >= plan.totalSets) return null;
   const cut = (draft.entries || []).filter((e) => e.hurried).length;
+  const trimmed = (draft.entries || []).filter((e) => e.hurryFrom != null).length;
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const did = [trimmed ? plural(trimmed, "lift") + " at 2 sets" : "", cut ? `${cut} cut` : ""].filter(Boolean).join(", ");
   const toggle = (on) => {
     setHurry(draft, day, on);
     // If the open lift just got cut, move to the first one with work left.
@@ -449,21 +452,20 @@ function hurryBar(draft, day) {
       if (next) draft.activeId = next[0].exDef.id;
     }
     store.saveDraft(draft);
-    const n = (draft.entries || []).filter((e) => e.hurried).length;
-    toast(on ? (n ? `⚡ Short version — ${n} lift${n === 1 ? "" : "s"} cut` : "⚡ Nothing left to cut") : "Full workout back");
+    toast(on ? "⚡ Short version — main lift in full, the rest at 2 sets" : "Full workout back");
     navigate("session");
   };
   if (draft.hurry) {
     return el("div.hurry-bar.on", {}, [
       el("span.hurry-text", {}, [
         el("strong", { text: "⚡ In a hurry" }),
-        el("span.muted.small", { text: cut ? ` · ${cut} lift${cut === 1 ? "" : "s"} cut for time` : " · nothing left to cut" }),
+        el("span.muted.small", { text: did ? ` · ${did}` : " · nothing left to shorten" }),
       ]),
       el("button.btn.ghost.small", { text: "Full workout", onclick: () => toggle(false) }),
     ]);
   }
   return el("div.hurry-bar", {}, [
-    el("span.muted.small", { text: `Short on time? Keep the ${plan.kept.length} lifts that matter most.` }),
+    el("span.muted.small", { text: `Short on time? ${plan.sets} sets instead of ${plan.totalSets}.` }),
     el("button.btn.ghost.small", { text: "⚡ In a hurry", onclick: () => toggle(true) }),
   ]);
 }
@@ -1365,7 +1367,11 @@ function exerciseCard(exDef, draft, idx, session = {}) {
     el("span.stat", {}, [el("b", { text: exDef.rest }), el("span", { text: "rest" })]),
   ]));
 
-  const goal = progressionTerms(sugg, { movement, prescription, units: units() });
+  // A trimmed lift can't move the load (hurry.js), so the terms of the deal
+  // would be a promise the engine won't keep. Say what today is instead.
+  const goal = entry.hurryFrom != null && wasTrimmed(entry, exDef)
+    ? `⚡ ${entry.sets.length} of ${exDef.sets} sets today — keeps the muscle trained, doesn't move the load. Tap + set to do the full ${exDef.sets} and it counts as normal.`
+    : progressionTerms(sugg, { movement, prescription, units: units() });
   if (goal) card.appendChild(el("p.rx-goal", { text: goal }));
   // The review's word on this lift, where he'll read it between sets.
   if (sugg && sugg.coachNote) card.appendChild(el("p.rx-coach-note", { text: "📝 Coach: " + sugg.coachNote }));
@@ -1608,7 +1614,7 @@ function skippedCard(exDef, draft, entry, idx) {
       ]),
     ]),
     el("p.skip-reason", { text: entry.hurried
-      ? "⚡ Cut for time — the short version keeps the lifts that matter most"
+      ? "⚡ Cut for time — one of the lifts the week misses least"
       : "⤼ Skipped on purpose — " + (entry.skipReason || "no reason given") }),
     logged.length ? el("p.tiny.muted", { text: `Cut short after ${logged.length} set${logged.length === 1 ? "" : "s"} — those still count.` }) : null,
     el("div.set-tools", {}, [
@@ -2015,6 +2021,7 @@ async function finishSession(draft, day) {
         skipped: e.skipped || undefined,
         skipReason: (e.skipped && e.skipReason) || undefined,
         hurried: (e.skipped && e.hurried) || undefined,
+        hurryTrim: wasTrimmed(e, exDefFor(draft, e.exerciseId)) || undefined,
         sets,
       };
     }),

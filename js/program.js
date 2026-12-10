@@ -34,10 +34,13 @@
 //     We train hard and progress normally; the app still LOGS whether a session
 //     triggered one, purely as data.
 //
-//   IN A HURRY (2026-12-09): `quick: true` marks the slots a short session
-//   keeps, at full sets — A: squat, bench/row, lunge. B: deadlift, pull-up,
-//   SL leg press (hinge, pull, the leg-length work). C: press, hip thrust,
-//   arms (the top of a day already ordered most important first).
+//   IN A HURRY (2026-12-10): `hurry` on a slot says what a short session
+//   does with it. "keep" = full sets (the day's main lift: box squat,
+//   deadlift, incline press). Unlabeled = trim to 2 sets. "cut" = only what
+//   the week misses least — A: the fly (bench covers chest) and the Pallof;
+//   B: the assisted pull-up (the pull-up covers lats) and the carry; C: the
+//   knee raise and the hang (the bottom of a priority-ordered day). Lands
+//   around 14–15 sets instead of 24–25.
 //
 //   Progression: double progression. Hit the top of the rep range on every
 //   working set at target RPE -> add load next time. Push the top sets.
@@ -134,7 +137,7 @@ export const PROGRAM = {
       warmup: PRIMER,
       exercises: [
         ex({
-          id: "a1", quick: true, movement: "barbell-box-squat", name: "Barbell Box Squat", target: "Quads / glutes", start: 95,
+          id: "a1", hurry: "keep", movement: "barbell-box-squat", name: "Barbell Box Squat", target: "Quads / glutes", start: 95,
           sets: 4, prescription: repRange(5, 8), rpe: "8", rest: "2–3 min", flags: ["knee", "lowback"], learn: true,
           why: "The box gives you a consistent depth target (keeping the knee out of the deep range it hates) and is the friendliest way to learn to squat under a bar. Load it up above the box.",
           cues: ["Set the box to just-above-parallel", "Sit back to the box under control, stay tight (don't flop)", "Knees track over toes", "Drive up through mid-foot, exhale"],
@@ -142,7 +145,7 @@ export const PROGRAM = {
           alternatives: ["goblet-box-squat", "leg-press", "hack-squat", "safety-bar-box-squat"],
         }),
         ex({
-          id: "a2", quick: true, movement: "barbell-bench-press", name: "Barbell Bench Press", target: "Chest / triceps / shoulders", start: 135,
+          id: "a2", movement: "barbell-bench-press", name: "Barbell Bench Press", target: "Chest / triceps / shoulders", start: 135,
           sets: 4, prescription: repRange(5, 8), rpe: "8", rest: "2 min", flags: ["shoulder", "wrist"], ss: "S1", learn: true,
           why: "The classic upper-body strength builder, and the bar lets you load heavier than dumbbells. We keep the shoulder happy with grip width and bar path, not by avoiding the lift.",
           cues: ["Grip so forearms are vertical at the bottom", "Elbows ~45–75°, not flared to 90°", "Touch the lower chest, drive up", "Shoulder blades pinned back and down"],
@@ -155,7 +158,7 @@ export const PROGRAM = {
           // His old entries are re-filed by hand (History → details → ✎), not
           // by a migration: only he knows which sessions were the machine, and
           // the one real DB row he tried today must stay a DB row.
-          id: "a3", quick: true, movement: "chest-supported-row-machine", name: "Chest-Supported Row Machine (plates)", target: "Mid-back / posture", start: 75,
+          id: "a3", movement: "chest-supported-row-machine", name: "Chest-Supported Row Machine (plates)", target: "Mid-back / posture", start: 75,
           sets: 3, prescription: repRange(8, 12), rpe: "9", rest: "75s", flags: ["posture", "shoulder", "wrist"], ss: "S1",
           why: "The chest pad takes your low back out of it so you can pull hard into the muscles that fix rounded posture — and the machine lets you load it heavier and more safely than dumbbells. Great non-competing superset partner for bench.",
           cues: ["Log the plates on ONE side — that's the number in the box", "Pull elbows toward your hips", "Squeeze the blades together, pause", "Don't shrug toward your ears"],
@@ -163,7 +166,7 @@ export const PROGRAM = {
           alternatives: ["chest-supported-db-row", "barbell-row", "seated-cable-row", "machine-row"],
         }),
         ex({
-          id: "a10", movement: "cable-fly-low-to-high", name: "Low-to-High Cable Fly", target: "Chest — upper & inner", start: 30,
+          id: "a10", hurry: "cut", movement: "cable-fly-low-to-high", name: "Low-to-High Cable Fly", target: "Chest — upper & inner", start: 30,
           sets: 3, prescription: repRange(12, 15), rpe: "10", rest: "45s", flags: ["shoulder", "wrist"], ss: "S2",
           why: "Your only chest isolation, and the reason your pecs were underfed: bench and incline press were 8 sets a week between them, and both load the pec in a position it doesn't grow best in. A fly loads the stretch and finishes with the arms crossing toward each other — that adduction is what trains the inner chest, and pulling from LOW to high points the work at the upper chest. Take these to failure — the shoulder and pec are safe here; just keep the wrist straight.",
           cues: ["Handles at the bottom pulley, step forward into a slight lean", "Soft elbows, fixed — this is a hug, not a press", "Sweep UP and across, hands finish near each other at chest/chin height", "Squeeze for a beat at the top, then let the stretch back in slowly", "Wrists straight and neutral — don't let the handle bend them toward the pinky"],
@@ -183,7 +186,7 @@ export const PROGRAM = {
           alternatives: ["band-face-pull", "reverse-pec-deck"],
         }),
         ex({
-          id: "a4", quick: true, movement: "db-reverse-lunge", name: "DB Reverse Lunge", target: "Unilateral legs", start: 30,
+          id: "a4", movement: "db-reverse-lunge", name: "DB Reverse Lunge", target: "Unilateral legs", start: 30,
           sets: 3, prescription: repRange(6, 8, { perSide: true }), rpe: "8", rest: "90s", flags: ["knee", "leglength"],
           why: "Reverse lunges are gentler on the knee than forward ones, and single-leg work is your #1 tool against the leg-length imbalance. Heavier and shorter on purpose (2026-11-02): 10 a side is 20 reps of a big leg exercise per set, which is why your lungs quit before your legs did. 6–8 a side with heavier dumbbells is the same work for the legs and less of a sprint for the heart.",
           cues: ["Step straight back, drop down", "Front shin near vertical", "Push through the front heel", "No twisting at the bottom"],
@@ -204,7 +207,7 @@ export const PROGRAM = {
           alternatives: ["cable-lateral-raise", "machine-lateral-raise"],
         }),
         ex({
-          id: "a6", movement: "pallof-press-half-kneeling", name: "Half-Kneeling Pallof Press", target: "Anti-rotation core",
+          id: "a6", hurry: "cut", movement: "pallof-press-half-kneeling", name: "Half-Kneeling Pallof Press", target: "Anti-rotation core",
           sets: 3, prescription: repRange(10, 10, { perSide: true }), rpe: "8", rest: "45s", flags: ["posture", "leglength"], ss: "S3",
           why: "Half-kneeling stretches the down-leg hip flexor while you train the core to resist twisting — a two-for-one for your posture and pelvis. It's also the lateral raise's rest: core works, shoulders recover.",
           cues: ["Hips square, ribs down", "Press straight out, resist the rotation", "Breathe normally"],
@@ -237,7 +240,7 @@ export const PROGRAM = {
           // The slot now names what he does, and his history was re-filed with
           // it (store.js v6). Squat, bench and deadlift are his anchors and stay
           // in every block. The RDL is a 🎲 away.
-          id: "b1", quick: true, movement: "barbell-deadlift", name: "Barbell Deadlift", target: "Hamstrings / glutes / back", start: 155,
+          id: "b1", hurry: "keep", movement: "barbell-deadlift", name: "Barbell Deadlift", target: "Hamstrings / glutes / back", start: 155,
           sets: 3, prescription: repRange(6, 8), rpe: "7", rest: "2–3 min", flags: ["hamstring", "leglength", "posture", "lowback"], learn: true,
           why: "One of your three anchor lifts: it stays in every block. The biggest posterior-chain builder there is, and keeping the hips level on the way up is direct anti-tightening work for your right side. It's capped at RPE 7 on purpose: this lift punished you for grinding it, not for existing.",
           cues: ["Bar over the middle of your foot, about an inch from the shins", "Grip it, then drop the hips until the shins touch the bar, chest up", "Squeeze the bar off the floor: lats tight, slack out, THEN push the floor away", "Bar drags up the legs; hips and shoulders rise together", "Hips stay square, don't hike the right", "Stand tall at the top, don't lean back. Lower it the same way and reset on the floor each rep, no bouncing"],
@@ -252,7 +255,7 @@ export const PROGRAM = {
           // rest, never to failure. The assisted sets follow as back-offs (b2).
           // Wide grip is the default because it's the one he's working on and
           // the one his goal counts (5 by June 2027); neutral is a 🎲 away.
-          id: "b9", quick: true, movement: "pull-up", name: "Wide-Grip Pull-up", target: "Lats / upper back",
+          id: "b9", movement: "pull-up", name: "Wide-Grip Pull-up", target: "Lats / upper back",
           sets: 2, prescription: repRange(1, 5), rpe: "9", rest: "2 min", flags: ["shoulder"],
           why: "You can already pull your own bodyweight, so we train that, not a lighter copy of it. Two fresh sets of real pull-ups are where the strength comes from; the assisted sets after are where the volume comes from. Sets of one or two count.",
           cues: ["Start from a dead hang, arms long", "Shoulder blades down first, then pull", "Chin clearly over the bar, no kick or swing", "Lower all the way under control", "Stop with one good rep still in you"],
@@ -267,7 +270,7 @@ export const PROGRAM = {
           // 2×5–8 with less assist, straight after the two unassisted sets (b9).
           // His logs put 105 × 10 near his limit, so ~90 for 5–8 is the honest
           // next step; the engine takes assist off from there.
-          id: "b2", movement: "assisted-pull-up", name: "Assisted Pull-up", target: "Lats / upper back", start: 90,
+          id: "b2", hurry: "cut", movement: "assisted-pull-up", name: "Assisted Pull-up", target: "Lats / upper back", start: 90,
           sets: 2, prescription: repRange(5, 8), rpe: "8", rest: "90s", flags: ["shoulder"], ss: "S1",
           why: "The back-off sets for the pull-ups you just did: same movement, same wide grip, enough assist to get 5–8 clean reps. Heavier and shorter than the old sets of 10 on purpose, so the work stays close to the real thing. Taking assist off is the progress.",
           cues: ["Same wide grip as your pull-ups", "Full hang, pull the collarbone to the bar", "Drive the elbows down", "Control the way up"],
@@ -283,7 +286,7 @@ export const PROGRAM = {
           alternatives: ["machine-shoulder-press", "barbell-overhead-press"],
         }),
         ex({
-          id: "b4", quick: true, movement: "single-leg-leg-press", name: "Single-Leg Leg Press (limited ROM)", target: "Unilateral quad / glute", start: 100,
+          id: "b4", movement: "single-leg-leg-press", name: "Single-Leg Leg Press (limited ROM)", target: "Unilateral quad / glute", start: 100,
           sets: 3, prescription: repRange(10, 12, { perSide: true }), rpe: "8", rest: "75s", flags: ["knee", "leglength"],
           why: "One leg at a time forces your weaker/tighter side to pull its weight, and the machine keeps the meniscus on a safe, guided track — the convenient, sit-down way to hammer the asymmetry hard.",
           cues: ["Don't let the knee cave inward", "Stop before the knee bends past ~90°", "Push through the whole foot", "Match reps and effort side to side"],
@@ -312,7 +315,7 @@ export const PROGRAM = {
           alternatives: ["db-external-rotation-side-lying", "band-external-rotation"],
         }),
         ex({
-          id: "b7", movement: "suitcase-carry", name: "Suitcase Carry (optional if time)", target: "Anti-lateral-flexion core", start: 50,
+          id: "b7", hurry: "cut", movement: "suitcase-carry", name: "Suitcase Carry (optional if time)", target: "Anti-lateral-flexion core", start: 50,
           sets: 2, prescription: distanceRange(40, 40, { perSide: true }), rpe: "8", rest: "60s", flags: ["leglength", "posture", "wrist", "lowback"],
           why: "Loading one side forces your trunk to stay level — the exact frontal-plane control your uneven pelvis needs. Go heavy.",
           cues: ["Stand tall, shoulders level", "Don't lean away from the weight", "Slow, even steps"],
@@ -343,7 +346,7 @@ export const PROGRAM = {
         ex({
           // 2026-11-04: default → the Precor guided bar, his favourite swap.
           // The neutral-grip DBs stay a 🎲 away for days the shoulder wants them.
-          id: "c9", quick: true, movement: "guided-bar-incline-press", name: "Guided-Bar Incline Press (Precor)", target: "Chest / front delts / triceps", start: 135,
+          id: "c9", hurry: "keep", movement: "guided-bar-incline-press", name: "Guided-Bar Incline Press (Precor)", target: "Chest / front delts / triceps", start: 135,
           sets: 4, prescription: repRange(8, 12), rpe: "8", rest: "90s", flags: ["shoulder", "wrist"],
           why: "The reason this day is worth making. Monday's bench is your only chest work in a two-day week — 4 sets, and that's the whole dose. This is a second pressing exposure at a different angle, and frequency is what actually grows a press. The guided track takes the balancing out, so you can push it hard alone with no spotter.",
           cues: ["Bench at ~30°, not steep — this is a chest press, not a shoulder press", "Bar lands on the upper chest, under the collarbone", "Elbows tucked ~45°, not flared out to the sides", "Wrists stacked over the elbows, not bent back", "Set the safety stops just above your chest"],
@@ -355,7 +358,7 @@ export const PROGRAM = {
           // Glute Drive and logging it as the barbell, the same mislabel a3 had.
           // He likes it, it's solo-safe to push, and it skips the bar-and-pad
           // setup on the day that runs longest. The bar stays a 🎲 away.
-          id: "c1", quick: true, movement: "machine-hip-thrust", name: "Machine Hip Thrust", target: "Glutes", start: 235,
+          id: "c1", movement: "machine-hip-thrust", name: "Machine Hip Thrust", target: "Glutes", start: 235,
           sets: 3, prescription: repRange(8, 12), rpe: "9", rest: "90s", flags: ["knee", "posture"],
           why: "The most knee- and back-friendly way to build powerful glutes, which protect your knee and pull your posture tall. On the Glute Drive there's no bar to roll into place and no pad to fiddle with, so you get the load without the setup. Load it heavy.",
           cues: ["Belt LOW, across the hip bones, not your stomach. Fold a towel or a pad under it if it digs in", "Upper back on the pad, chin tucked, ribs down", "Drive through the heels, squeeze a full second at the top", "Don't arch the low back to finish — the hips finish it"],
@@ -368,7 +371,7 @@ export const PROGRAM = {
           // curls twist load through exactly that side, and the barbell curl
           // locks it there, so the barbell curl is off the list. He'd already
           // moved to hammers on his own, and they feel fine.
-          id: "c5", quick: true, movement: "hammer-curl", name: "Hammer Curl", target: "Biceps / brachialis / forearm", start: 30,
+          id: "c5", movement: "hammer-curl", name: "Hammer Curl", target: "Biceps / brachialis / forearm", start: 30,
           sets: 3, prescription: repRange(10, 12), rpe: "10", rest: "60s", ss: "S1", flags: ["wrist"],
           why: "Arms, with the palms facing each other the whole way. Your left wrist hurts on the pinky side and doesn't like palms-up curls, and a neutral grip keeps the wrist from rotating under load. Hammers also build the brachialis and forearm, which make an arm look thick from the side. Take them to failure, supersetted with the triceps work.",
           cues: ["Thumbs up the whole rep — don't let the wrist roll", "Wrist straight, not cocked toward the pinky", "Slow negative, no swinging"],
@@ -376,7 +379,7 @@ export const PROGRAM = {
           alternatives: ["incline-db-curl", "cable-curl"],
         }),
         ex({
-          id: "c6", quick: true, movement: "triceps-rope-pushdown", name: "Triceps Rope Pushdown", target: "Triceps", start: 40,
+          id: "c6", movement: "triceps-rope-pushdown", name: "Triceps Rope Pushdown", target: "Triceps", start: 40,
           sets: 3, prescription: repRange(12, 15), rpe: "10", rest: "60s", ss: "S1", flags: ["wrist"],
           why: "Rounds out arm work, shoulder-friendly. Failure is fine here.",
           cues: ["Elbows pinned to your sides", "Full lockout, slow return", "Don't yank the rope ends apart at the bottom — that bends the wrist toward the pinky"],
@@ -404,7 +407,7 @@ export const PROGRAM = {
           // un-callused hands (8 reps then towels on 2026-09-25) and spent the
           // grip the dead hang is there to build — the hang fell 40s -> 25s.
           // The job of the slot is the abs; the chair does that without the grip.
-          id: "c10", movement: "captains-chair-knee-raise", name: "Captain's Chair Knee Raise", target: "Anti-extension core",
+          id: "c10", hurry: "cut", movement: "captains-chair-knee-raise", name: "Captain's Chair Knee Raise", target: "Anti-extension core",
           sets: 3, prescription: repRange(10, 15), rpe: "9", rest: "45s", flags: ["posture"], ss: "S2",
           why: "Your core work covered rotation (Pallof) and side-bending (carries, side plank) and nothing at all in the front-to-back plane. This fills it. Forearms on the pads means your abs end the set, not your hands — last Friday the hanging version was a grip test with an ab exercise attached. Most power towers have the chair right under the pull-up bar, so the dead hang is still the same station.",
           cues: ["Back flat against the pad, forearms pressed down", "Curl the pelvis up — knees to chest, not just hips to 90°", "Lower slowly, don't swing", "Exhale on the way up"],
@@ -412,7 +415,7 @@ export const PROGRAM = {
           alternatives: ["hanging-knee-raise", "plank", "dead-bug", "ab-wheel-rollout"],
         }),
         ex({
-          id: "c8", movement: "dead-hang", name: "Dead Hang", target: "Grip / shoulder decompression",
+          id: "c8", hurry: "cut", movement: "dead-hang", name: "Dead Hang", target: "Grip / shoulder decompression",
           sets: 2, prescription: timeRange(20, 45), rpe: "8", rest: "45s", flags: ["shoulder", "posture", "wrist"], ss: "S2",
           why: "You were already doing these off-program (\"25 seconds, I need more callouses\") with nowhere to log them. A hang builds the grip your carries and rows run out of first, and lets the shoulder hang long — which the pressing days appreciate. Last thing on the bar, so it can go to the end of the grip.",
           cues: ["Full hang, shoulders active — don't shrug up to your ears", "Squeeze the bar, breathe", "Step down, don't drop"],

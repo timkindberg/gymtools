@@ -755,12 +755,22 @@ export function movementSessions(movementId, limit = 12) {
       const sets = kept.length === logged.length
         ? kept
         : applyInferredRoles(kept.map((x) => ({ ...x })), entryPrescription(entry), movement);
-      out.push({ date: s.date, sets, pain: !!entry.pain, deload: !!entry.deload, entry });
+      out.push({ date: s.date, sets, pain: !!entry.pain, deload: !!entry.deload, trimmed: !!entry.hurryTrim, entry });
       break; // one entry per session is the movement's performance that day
     }
     if (out.length >= limit) break;
   }
   return out;
+}
+
+// The history the engine progresses on. A lift trimmed to 2 sets on an
+// in-a-hurry day (hurry.js) can neither earn a bump nor count toward a stall:
+// it isn't the session the prescription describes. It still counts as having
+// done the lift, so a movement only ever done short isn't a first-timer.
+function progressionSessions(movementId) {
+  const all = movementSessions(movementId);
+  const full = all.filter((h) => !h.trimmed);
+  return full.length ? full : all;
 }
 
 // History exists but the engine got nothing out of it. Distinct from "never
@@ -791,7 +801,7 @@ export function suggestion(movementId, prescription, context = {}) {
   const sugg = nextPrescription({
     movement,
     prescription: prescription || (movement && movement.prescription) || null,
-    history: movementSessions(movementId),
+    history: progressionSessions(movementId),
     symptoms: context.symptoms || null,
     flags: liftFlags(context.flags || (slot && slot.flags) || [], movement),
     scheduledDeload: !!context.scheduledDeload,
@@ -873,7 +883,7 @@ export function setOverride(movementId, patch = {}) {
   const engine = nextPrescription({
     movement: getMovement(id),
     prescription: prescriptionFor(slotFor(id), getMovement(id)),
-    history: movementSessions(id),
+    history: progressionSessions(id),
     units: d.profile.units,
     targetRpe: slotFor(id) ? slotFor(id).rpe : null,
   });
@@ -1107,7 +1117,7 @@ export function parseRamp(text) {
 // a carry or a plank.
 export function movementStall(movementId) {
   const mv = getMovement(movementId);
-  const sessions = movementSessions(movementId);
+  const sessions = movementSessions(movementId).filter((h) => !h.trimmed);
   const summaries = sessions
     .map((h) => summarize(h, mv, entryPrescription(h.entry)))
     .filter((s) => s.work.length > 0);
@@ -2022,6 +2032,7 @@ export function coachReport() {
       });
       L.push(`- **${entryName(e)}**${e.adhoc ? " (added on the day" + (isCustomMovement(e.movementId) ? ", custom" : "") + ")" : ""}: ${sets.join(", ")}` +
         (e.skipped ? ` · ⤼ cut short${e.skipReason ? ` — "${e.skipReason}"` : ""}` : "") +
+        (e.hurryTrim ? " · ⚡ trimmed for time (not used for progression)" : "") +
         (e.harderSide ? ` · ⇄ ${harderSideLabel(e.harderSide)} side harder` : "") +
         (e.deload ? (e.deloadReason === "ramp" ? " · rebuild ramp" : " · deload") : "") + (e.pain ? " · ⚠️ pain" : ""));
       if (e.note && e.note.trim()) L.push(`  - _"${e.note.trim()}"_`);
@@ -2129,7 +2140,7 @@ export function coachReport() {
   if (skips.length) L.push(`- ⤼ Skipped on purpose: ${skips.slice(0, 8).join("; ")}`);
   const hurried = sessions.slice(0, 12).filter((s) => s.hurry);
   if (hurried.length) {
-    L.push(`- ⚡ In a hurry: ${hurried.length} of the last ${Math.min(12, sessions.length)} sessions ran the short version ` +
+    L.push(`- ⚡ In a hurry: ${hurried.length} of the last ${Math.min(12, sessions.length)} sessions ran the short version (main lift in full, the rest at 2 sets, a couple cut) ` +
       `(${hurried.map((s) => `${s.date.slice(0, 10)}${s.dayId ? " day " + s.dayId : ""}`).join("; ")})`);
   }
   const addList = Object.entries(adds).sort((a, b) => b[1] - a[1]);
