@@ -5,6 +5,39 @@ thread. Newest entries at the top. When you change `js/program.js`, add an entry
 
 ---
 
+## 2026-12-10 — "In a hurry": a short version of every day
+
+Some lunches are 25 minutes, not 50. Until now the only answer was skipping
+lifts one by one on the floor, and every one of those skips read in the coach
+report as "this slot keeps getting skipped", which is the wrong lesson.
+
+- **Each slot says what a short day does with it** (`hurry` in
+  `js/program.js`, logic in `js/hurry.js`): `"keep"` = full sets, unlabeled =
+  **trim to 2 sets**, `"cut"` = skipped. Lands at 14–15 sets instead of 24–26.
+  - Keep: the day's main lift (box squat, deadlift, incline press).
+  - Cut: what the week misses least. A: the fly (bench covers chest) and the
+    Pallof. B: the assisted pull-up (the pull-up covers lats) and the carry.
+    C: the knee raise and the hang (the bottom of a priority-ordered day).
+- **Why trim rather than cut most lifts.** The first sets of a lift carry most
+  of its stimulus, so 2 of 3 keeps most of the work, and calves, side delts
+  and the cuff each have one slot all week. Cutting whole lifts was the first
+  version (2026-12-09, same day, never used); it dropped B's cuff work and
+  carry, exactly the bulletproofing the program is built around. But each
+  lift has a fixed cost (walk, setup, ramp) a dropped set doesn't save, so
+  all-at-2 still runs ~35–40 min. Hence the mix.
+- **A trimmed lift can't move the load.** Two sets at the top of the range
+  aren't what double progression asks for. Entries saved short carry
+  `hurryTrim`, and `store.progressionSessions()` leaves them out of the
+  engine's history (no bump, no stall) unless they're the only history there
+  is. The card says so instead of the usual "every set at 12 takes you to…".
+  Tapping + set back to full makes it a normal session.
+- **Start it from Today** (⚡ In a hurry, under Start workout), or toggle it
+  mid-session. It never touches logged sets, your own skips or lifts added on
+  the day, and turning it off restores exactly what it removed.
+- **Coach report:** cuts are left out of "Skipped on purpose"; it counts
+  hurried sessions instead, and marks trimmed lifts in the session detail. If
+  the count climbs, the program is longer than the week it has to fit.
+
 ## 2026-12-04 — Injuries become a list; the left QL gets a flag
 
 The fixed check-in sliders (right knee, right-side tightness, right shoulder,

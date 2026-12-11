@@ -76,6 +76,16 @@ to your home screen.
   auto-progressed. Both show up in the coach report: each skip with its reason,
   and what you keep adding — a slot you keep skipping, or a lift you keep
   adding, is a program change asking to be made.
+- **⚡ In a hurry** — the short version of any day, for a lunch that's 25
+  minutes instead of 50. Tap it under **Start workout** (it says what you get,
+  e.g. *7 of 9 lifts, 15 of 24 sets*), or switch it on mid-session from the bar
+  at the top. The day's main lift keeps its full sets; everything else drops
+  to **2 sets**, since the first sets carry most of a lift's work. The one or
+  two lifts the week misses least are cut (each stays in the stack with **Do
+  it anyway**). A lift at 2 sets keeps the muscle trained but **can't move the
+  load** or count toward a stall; tap **+ set** back to full and it counts as
+  normal. Logged sets, your own skips and added lifts are never touched. The
+  coach report counts hurried sessions rather than listing their cuts as skips.
 - **Loosen up** — a standalone 5–8 min mobility routine (right-side focus) you
   can pull up any day, especially rest days.
 - **Program** — browse the full A/B/C program with the reasoning behind every
