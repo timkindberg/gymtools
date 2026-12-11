@@ -64,18 +64,12 @@ to your home screen.
   Unilateral exercises get one more tap — **which side was the harder one** — so a
   side that keeps giving out first shows up in the coach report. Optional Apple
   Watch metrics (duration, HR, calories) at the end.
-- **The session clock** — every lift carries an **m:ss estimate** (on the
-  Today card before you start, and on every line of the session stack; a ⇄
-  superset is priced as one block), the Today card says how long the whole day
-  runs and when you'd be done if you started now, and the session shows a live
-  **"Session done ≈ 7:25 PM"**. Opening a lift with **Next lift** stamps its
-  start and puts **when on the clock you'll be done with it** above the card —
-  a fixed target you can race, which only moves out if you run past it, and
-  tightens as each ✓ lands. Estimates start from the prescription (reps × ~3.5s,
-  the prescribed rest, the ramp-up sets in front of a heavy lift, ~90s to get
-  set up) and switch to **your own pace** — the median time between ✓ ticks
-  for that movement, and your typical changeover — as soon as the log has it.
-  The warm-up is counted until your first ✓; the cool-down always.
+- **Time estimates** — every lift shows roughly how long it takes (m:ss, a ⇄
+  superset priced as one block) on the Today card and in the session, and both
+  show the whole session's length with warm-up and cool-down. Estimates start
+  from the prescription (reps, rest, ramp-up sets, ~90s to set up) and switch
+  to your own pace — the typical time between ✓ ticks for that movement — once
+  the log has it.
 - **Skip or add, on the floor** — the program is the plan, not a cage.
   **⤼ skip** on any lift marks it skipped *on purpose* with a reason (one tap
   on *Equipment taken*, *Out of time*, *Pain / injury*… or type your own); the

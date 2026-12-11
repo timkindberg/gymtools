@@ -1,10 +1,9 @@
 // =============================================================================
-// timing.js — how long a lift (and a session) is likely to take, and when on
-// the clock it'll be done.
+// timing.js — roughly how long a lift (and a session) is likely to take.
 //
-// Pure: no DOM, no storage. The caller hands in the slot definitions, the
-// draft's set ticks and, when there is any, the pace history says each
-// movement really goes at (store.timingCalibration()).
+// Pure: no DOM, no storage. The caller hands in the slot definitions and,
+// when there is any, the pace history says each movement really goes at
+// (store.timingCalibration()).
 //
 // The model is built around one unit, the ROUND: one set and the rest after it
 // (for a ⇄ superset, one set of each member and the shared rest). A block —
@@ -98,14 +97,12 @@ export function blockPlan(lifts, { changeoverSec = DEFAULT_CHANGEOVER_SEC } = {}
     pace = Math.max(...ls.map((l) => (l.fromHistory ? l.pace : 0)), ls.some((l) => !l.fromHistory) ? model : 0);
   }
   const rampPace = Math.max(...ls.map((l) => l.rampPace));
-  const ticks = ls.reduce((s, l) => s + l.sets + l.rampSets, 0);
   const totalRounds = rounds + rampRounds;
   // Work from the first rep to the last ✓, no changeover: the ramp, then the
   // first working set, then a round of rest + set for each one after it.
   const activeSec = rampRounds * rampPace + firstWork + Math.max(0, rounds - 1) * pace;
   return {
     rounds: totalRounds,
-    ticks,
     pace,
     rampPace,
     firstWork,
@@ -114,64 +111,6 @@ export function blockPlan(lifts, { changeoverSec = DEFAULT_CHANGEOVER_SEC } = {}
     totalSec: Math.round(changeoverSec + activeSec),
     fromHistory: ls.every((l) => l.fromHistory),
   };
-}
-
-// When a block in progress will be done, on the clock (ms epoch).
-//   startedAt  when the lift was opened (ms), if it was
-//   ticks      ✓ stamps (ms) logged in this block so far
-//   now        the time it is
-//
-// Opened but nothing ticked: start + the block's whole cost — the number that
-// was promised when you walked over. Sets ticked: the last ✓ plus the rounds
-// still to go. Either way it never claims a time already behind you: running
-// long pushes it out rather than leaving a finish time in the past.
-export function blockDoneBy(block, { startedAt = null, ticks = [], now = Date.now() } = {}) {
-  if (!block) return now;
-  const stamps = ticks.filter((t) => Number.isFinite(t)).sort((a, b) => a - b);
-  const done = Math.min(stamps.length, block.ticks);
-  if (!done) {
-    // Not opened yet (or opened before this was recorded): you're at the
-    // station, so the clock starts with the first rep.
-    const fromNow = now + block.activeSec * 1000;
-    return startedAt ? Math.max(startedAt + block.totalSec * 1000, fromNow) : fromNow;
-  }
-  // Rounds still to go, as a fraction of the block's ticks — a superset whose
-  // members have different set counts still lands on 0 when every box is ✓.
-  const left = block.rounds * (1 - done / block.ticks);
-  if (left <= 0) return stamps[stamps.length - 1];
-  const last = stamps[stamps.length - 1];
-  // Resting longer than planned pushes the finish out by the time you're over.
-  // If the next set started this second, it'd be one set of work, then the
-  // rounds after it at pace.
-  const ifNow = now + (block.firstWork + Math.max(0, left - 1) * block.pace) * 1000;
-  return Math.max(last + left * block.pace * 1000, ifNow);
-}
-
-// How long a block has left, in seconds, from now.
-export function blockRemainingSec(block, opts = {}) {
-  const now = opts.now ?? Date.now();
-  return Math.max(0, (blockDoneBy(block, { ...opts, now }) - now) / 1000);
-}
-
-// The whole session's finish line.
-//   blocks     [{ block, done, active, startedAt, ticks }] in stack order
-//   startedAt  the session's start (ms), for the warm-up still owed
-//
-// Done blocks cost nothing; the open one costs what blockDoneBy says; every
-// other unfinished one costs its full estimate. The warm-up is only owed until
-// the first ✓ of the day (or until it's been ~8 minutes), and the cool-down is
-// always owed.
-export function sessionDoneBy(blocks, { startedAt = null, now = Date.now(), warmupSec = WARMUP_SEC, cooldownSec = COOLDOWN_SEC } = {}) {
-  const anyTick = blocks.some((b) => (b.ticks || []).length);
-  const warmLeft = anyTick ? 0 : Math.max(0, warmupSec - (startedAt ? (now - startedAt) / 1000 : 0));
-  let t = now + warmLeft * 1000;
-  const active = blocks.find((b) => b.active && !b.done);
-  if (active) t = Math.max(t, blockDoneBy(active.block, { startedAt: active.startedAt, ticks: active.ticks, now: t }));
-  for (const b of blocks) {
-    if (b.done || b === active) continue;
-    t += b.block ? b.block.totalSec * 1000 : 0;
-  }
-  return t + cooldownSec * 1000;
 }
 
 // The day's estimate, warm-up to cool-down, before anything is ticked.
@@ -189,9 +128,4 @@ export function fmtDuration(sec) {
 export function fmtMinutes(sec) {
   const m = Math.max(0, Math.round(Number(sec) / 60));
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
-}
-
-// "7:42 PM" — the wall clock, in the phone's own format.
-export function fmtClock(ms) {
-  return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }

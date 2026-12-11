@@ -819,13 +819,10 @@ span.row-name { cursor: default; }
 .checkin-chev { flex: none; color: var(--muted); font-size: 20px; line-height: 1; }
 .checkin-title { display: flex; justify-content: space-between; align-items: center; }
 
-/* ---- The session clock -----------------------------------------------------
-   Lift estimates (m:ss), the session's finish time, the open lift's finish. */
+/* ---- Lift time estimates (m:ss) and the session total ---------------------- */
 .today-rx { display: flex; align-items: baseline; gap: 10px; white-space: nowrap; }
 .lift-est { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
 .day-eta { margin: 4px 0 0; font-size: 14px; }
-.day-eta b, .session-eta b, .lift-eta b { font-variant-numeric: tabular-nums; }
 .session-eta { margin: -2px 2px 0; font-size: 13px; }
-.session-eta:empty, .lift-eta:empty { display: none; }
 .lift-eta { margin: 0 2px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stack-time { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 2.8em; text-align: right; }

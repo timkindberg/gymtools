@@ -20,8 +20,7 @@ import { progressionTerms } from "./engine.js";
 import { zoneById, injuryName, injuryAreas, areaKey, holdAt, liftFlags, FADE_DAYS } from "./injuries.js";
 import { stackText, plateStack, stackDelta } from "./plates.js";
 import {
-  liftPlan, blockPlan, blockDoneBy, sessionDoneBy, sessionTotalSec,
-  fmtDuration, fmtMinutes, fmtClock, WARMUP_SEC, COOLDOWN_SEC, DEFAULT_CHANGEOVER_SEC,
+  liftPlan, blockPlan, sessionTotalSec, fmtDuration, fmtMinutes, DEFAULT_CHANGEOVER_SEC,
 } from "./timing.js";
 import * as store from "./store.js";
 import * as sync from "./sync.js";
@@ -199,18 +198,15 @@ route("today", () => {
       el("span", { text: e.name }),
       el("span.today-rx", {}, [
         el("span.muted.small", { text: `${e.sets}×${e.reps}` }),
-        el("span.lift-est.small", plan.est[e.id]
-          ? { text: plan.est[e.id], title: plan.estTitle[e.id] }
-          : { text: e.ss ? "⇄" : "", title: e.ss ? "Timed with its superset partner" : "" }),
+        el("span.lift-est.small", { text: plan.est[e.id] || (e.ss ? "⇄" : "") }),
       ]),
     ])));
   if (day.exercises.length > 6) preview.appendChild(el("li.muted", { text: `+ ${day.exercises.length - 6} more…` }));
   planCard.appendChild(preview);
-  planCard.appendChild(el("p.day-eta", {}, resuming
-    ? [el("span", { text: "⏱ " }), el("b", { text: `done ≈ ${fmtClock(plan.doneBy)}` }),
-       el("span.muted", { text: ` · ~${fmtMinutes((plan.doneBy - Date.now()) / 1000)} to go` })]
-    : [el("span", { text: "⏱ " }), el("b", { text: `≈ ${fmtMinutes(plan.totalSec)}` }),
-       el("span.muted", { text: ` with warm-up & cool-down · start now, done ≈ ${fmtClock(Date.now() + plan.totalSec * 1000)}` })]));
+  planCard.appendChild(el("p.day-eta", {}, [
+    el("span", { text: "⏱ " }), el("b", { text: `≈ ${fmtMinutes(plan.totalSec)}` }),
+    el("span.muted", { text: " with warm-up & cool-down" }),
+  ]));
   planCard.appendChild(el("div.today-actions", {}, [
     el("button.btn.primary.big", { text: resuming ? "Resume workout" : "Start workout", onclick: () => startOrResume(day) }),
     el("button.btn.ghost", { text: "View full plan", onclick: () => navigate("program/" + day.id) }),
@@ -375,10 +371,12 @@ route("session", () => {
   const activeGroup = activeGroupIndex(groups, draft);
 
   view.appendChild(sessionProgress(draft, groups, activeGroup));
-  // The clock: when the session lands, and (on the open lift) when this lift
-  // does. Planned once per render, repainted every few seconds and on every ✓.
-  const clock = sessionClock(draft, groups, activeGroup);
-  view.appendChild(el("p.session-eta", { id: "session-eta" }));
+  // Roughly how long: the whole session, and each lift.
+  const plan = dayClock(day, draft);
+  view.appendChild(el("p.session-eta", {}, [
+    el("span", { text: "⏱ Session " }), el("b", { text: `≈ ${fmtMinutes(plan.totalSec)}` }),
+    el("span.muted", { text: " with warm-up & cool-down" }),
+  ]));
   // The check-in rides at the top of the stack like a lift: open it to rate
   // today, or ignore it and the usual levels stand.
   view.appendChild(activeGroup === -1 ? checkinCard(draft, groups) : checkinSlot(draft));
@@ -388,13 +386,13 @@ route("session", () => {
       // point of the pairing, so hiding one of them would break it.
       const wrap = el("div.active-group" + (group.length > 1 ? ".superset" : ""));
       if (group.length > 1) wrap.appendChild(el("p.ss-lead.tiny", { text: `⇄ Superset ${group[0].exDef.ss} — alternate these two` }));
-      wrap.appendChild(el("p.lift-eta", { id: "lift-eta" }));
+      if (plan.est[group[0].exDef.id]) wrap.appendChild(el("p.lift-eta", { text: `⏱ ${plan.est[group[0].exDef.id]}` }));
       group.forEach(({ exDef, idx }) => wrap.appendChild(exerciseCard(exDef, draft, idx, ctx)));
       wrap.appendChild(advanceRow(draft, groups, gi));
       view.appendChild(wrap);
     } else {
       group.forEach(({ exDef }, mi) => view.appendChild(collapsedExercise(exDef, draft, groups, gi,
-        mi === 0 ? clock.blocks[gi] : null)));
+        mi === 0 ? plan.est[exDef.id] : null)));
     }
   });
   view.appendChild(el("button.btn.ghost.full.add-exercise", { text: "＋ Add exercise", onclick: () => addExerciseFlow(draft) }));
@@ -422,7 +420,6 @@ route("session", () => {
   render(view);
   mountRestTimer();
   if (!restState.end) resumeRest();
-  startClock(clock);
   if (freshEntry) restoreSessionScroll();
 });
 
@@ -1097,9 +1094,7 @@ function collapsedExercise(exDef, draft, groups, gi, timing = null) {
     el("span.stack-rx" + (complete && !progress.skipped ? ".done" : ""), { text: summary }),
     // What it'll cost — on the first row of a superset, for the pair.
     !complete && !progress.skipped
-      ? el("span.stack-time", timing
-        ? { text: "~" + fmtDuration(timing.block.totalSec), title: clockTitle(timing.block, groups[gi].length > 1) }
-        : { text: exDef.ss ? "⇄" : "", title: exDef.ss ? "Timed with its superset partner" : "" })
+      ? el("span.stack-time", { text: timing || (exDef.ss ? "⇄" : "") })
       : null,
   ]);
   row.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); row.click(); } });
@@ -1119,13 +1114,11 @@ function advanceRow(draft, groups, gi) {
 }
 
 // ---------------------------------------------------------------------------
-// THE SESSION CLOCK
+// LIFT TIME ESTIMATES
 //
-// Every lift carries an m:ss estimate, the session carries a finish time, and
-// the lift you're on carries the time on the clock you'll be done with it —
-// fixed when you open it, so it's a promise you can race, and only pushed out
-// when you run past it. The model lives in timing.js; this is the wiring: what
-// each slot asks for today, and what the log says it really takes.
+// Roughly how long each lift (or ⇄ pair) takes, and the whole session. The
+// model lives in timing.js; this is the wiring: what each slot asks for today,
+// and what the log says it really takes.
 // ---------------------------------------------------------------------------
 
 // One slot's plan: the movement actually being done, the grid as it stands,
@@ -1161,126 +1154,14 @@ function planBlocks(groups, draft) {
   }));
 }
 
-// The ✓ stamps (ms) logged in a block so far.
-function groupTicks(draft, group) {
-  const out = [];
-  for (const { exDef } of group) {
-    const entry = (draft.entries || []).find((e) => e.exerciseId === exDef.id);
-    for (const x of (entry && entry.sets) || []) {
-      const t = x.done && x.doneAt ? Date.parse(x.doneAt) : NaN;
-      if (Number.isFinite(t)) out.push(t);
-    }
-  }
-  return out;
-}
-
-const groupKey = (group) => group[0].exDef.id;
-
-function clockTitle(block, superset) {
-  const how = block.fromHistory ? "paced from your log" : "estimated from sets, reps and rest";
-  return `${superset ? "Both lifts, alternating" : "This lift"}: ${block.rounds} round${block.rounds === 1 ? "" : "s"}, ` +
-    `~${fmtDuration(block.pace)} each, incl. ~${fmtDuration(block.changeoverSec)} to get set up (${how})`;
-}
-
-// The Today card and Program page: the day's lifts priced up, and — when a
-// draft for this day is open — where it'll land.
+// Each lift's (or ⇄ pair's) estimate, keyed by its first slot, and the day's
+// total with warm-up and cool-down.
 function dayClock(day, draft) {
   const groups = exerciseGroups([...day.exercises, ...((draft && draft.extras) || [])]);
   const planned = planBlocks(groups, draft);
-  const est = {}, estTitle = {};
-  planned.forEach(({ group, block }) => {
-    est[groupKey(group)] = "~" + fmtDuration(block.totalSec);
-    estTitle[groupKey(group)] = clockTitle(block, group.length > 1);
-  });
-  const totalSec = sessionTotalSec(planned.map((p) => p.block));
-  let doneBy = null;
-  if (draft) {
-    const activeGroup = activeGroupIndex(groups, draft);
-    doneBy = sessionDoneBy(planned.map(({ group, block }, gi) => ({
-      block, done: groupDone(draft, group), active: gi === activeGroup,
-      startedAt: draftLiftStart(draft, group), ticks: groupTicks(draft, group),
-    })), { startedAt: Date.parse(draft.startedAt) || null });
-  }
-  return { est, estTitle, totalSec, doneBy };
-}
-
-function draftLiftStart(draft, group) {
-  const t = draft.liftStarts && Date.parse(draft.liftStarts[groupKey(group)]);
-  return Number.isFinite(t) ? t : null;
-}
-
-// The session view's clock: plans fixed for this render, ticks read live.
-let liveClock = null;
-let clockTimer = null;
-
-function sessionClock(draft, groups, activeGroup) {
-  const blocks = planBlocks(groups, draft);
-  // Opening a lift starts its clock — but only when you opened it (the stack
-  // landing on the first lift while you're still on the bike isn't a start),
-  // only before its first ✓, and only once: going back and forth between
-  // lifts doesn't reset the promise.
-  const active = activeGroup >= 0 ? groups[activeGroup] : null;
-  if (active && draft.activeId && !groupDone(draft, active) && !groupTicks(draft, active).length && !draftLiftStart(draft, active)) {
-    draft.liftStarts = { ...(draft.liftStarts || {}), [groupKey(active)]: new Date().toISOString() };
-    store.saveDraft(draft);
-  }
-  return { draft, groups, activeGroup, blocks };
-}
-
-function startClock(clock) {
-  liveClock = clock;
-  paintClock();
-  clearInterval(clockTimer);
-  clockTimer = setInterval(() => {
-    if (currentRoute().path !== "session") { clearInterval(clockTimer); liveClock = null; return; }
-    paintClock();
-  }, 10000);
-}
-
-function paintClock() {
-  if (!liveClock) return;
-  const { draft, groups, activeGroup, blocks } = liveClock;
-  const now = Date.now();
-  const startedAt = Date.parse(draft.startedAt) || null;
-  const state = blocks.map(({ group, block }, gi) => ({
-    block, done: groupDone(draft, group), active: gi === activeGroup,
-    startedAt: draftLiftStart(draft, group), ticks: groupTicks(draft, group),
-  }));
-  const anyTick = state.some((b) => b.ticks.length);
-  // While the warm-up is still owed, the open lift can't start before it ends.
-  const warmLeft = anyTick ? 0 : Math.max(0, WARMUP_SEC - (startedAt ? (now - startedAt) / 1000 : 0));
-
-  const sessionEl = document.getElementById("session-eta");
-  if (sessionEl) {
-    clear(sessionEl);
-    if (state.every((b) => b.done)) {
-      sessionEl.append("⏱ Lifts done — ", el("b", { text: `cool-down ~${fmtMinutes(COOLDOWN_SEC)}` }), ", then finish below.");
-    } else {
-      const end = sessionDoneBy(state, { startedAt, now });
-      sessionEl.append("⏱ Session done ≈ ", el("b", { text: fmtClock(end) }),
-        el("span.muted", { text: ` · ~${fmtMinutes((end - now) / 1000)} left` + (warmLeft > 0 ? " incl. warm-up" : "") }));
-    }
-  }
-
-  const liftEl = document.getElementById("lift-eta");
-  const cur = activeGroup >= 0 ? state[activeGroup] : null;
-  if (liftEl && cur && cur.block) {
-    clear(liftEl);
-    liftEl.title = clockTitle(cur.block, groups[activeGroup].length > 1);
-    const superset = groups[activeGroup].length > 1;
-    if (cur.done) {
-      const last = Math.max(...cur.ticks, 0);
-      liftEl.append(`⏱ ${superset ? "Pair" : "Lift"} done` + (last ? ` at ${fmtClock(last)}` : ""),
-        el("span.muted", { text: ` · planned ~${fmtDuration(cur.block.totalSec)}` }));
-    } else {
-      const doneBy = blockDoneBy(cur.block, { startedAt: cur.startedAt, ticks: cur.ticks, now: now + warmLeft * 1000 });
-      const promised = cur.startedAt ? cur.startedAt + cur.block.totalSec * 1000 : null;
-      liftEl.append(`⏱ ~${fmtDuration(cur.block.totalSec)} · done ≈ `, el("b", { text: fmtClock(doneBy) }));
-      if (promised && doneBy - promised > 60000) {
-        liftEl.append(el("span.muted", { text: ` (${fmtDuration((doneBy - promised) / 1000)} over)` }));
-      }
-    }
-  }
+  const est = {};
+  planned.forEach(({ group, block }) => { est[group[0].exDef.id] = "~" + fmtDuration(block.totalSec); });
+  return { est, totalSec: sessionTotalSec(planned.map((p) => p.block)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1971,7 +1852,6 @@ function setRow(ctx, setData, si) {
     store.saveDraft(draft);
     ctx.refreshRoles();
     if (setData.done) startRest(restSeconds(ctx.exDef && ctx.exDef.rest));
-    paintClock();
   });
   row.appendChild(el("span.set-col", {}, [check]));
   return row;
